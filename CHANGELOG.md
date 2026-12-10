@@ -45,6 +45,13 @@ version lives in `hippius_drive/_version.py`.
   probes take a keyword-only `trust_env: bool = True`
   ([#55](https://github.com/thenervelab/hippius-drive-sdk/pull/55)). The default keeps
   httpx's behaviour of reading proxies, CA bundles and `.netrc` from the environment.
+- **`hipc-drive --debug` request lines**, as `hipc` prints them: `debug: GET URL` and
+  `debug: -> STATUS (N ms)` on stderr for each request, in every mode, with query values
+  and share or invite paths as `<redacted>` and no header, token or body. The SDK side is
+  a keyword-only `debug_log` callback on `Client`, `AsyncClient` and both transports
+  ([#58](https://github.com/thenervelab/hippius-drive-sdk/pull/58)). A text-mode
+  `--dry-run` line with no path no longer ends in spaces. Upload-session routes are now
+  `redact_url` too, so a session id is kept out of transport errors and debug lines.
 
 ### Changed
 

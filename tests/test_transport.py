@@ -1,3 +1,5 @@
+import inspect
+import re
 from contextlib import asynccontextmanager, contextmanager
 from typing import Any, cast
 
@@ -13,13 +15,14 @@ from hippius_drive._transport import (
     AsyncTransport,
     Transport,
     _attempts_for,
+    _debug_request,
     _http_timeout,
     _transport_error,
     pick_region,
     pick_region_async,
     prepare,
 )
-from hippius_drive._wire import Request, build
+from hippius_drive._wire import Request, RequestBuilders, build
 
 BASE = "https://example.test"
 
@@ -705,3 +708,105 @@ async def test_async_pick_region_forwards_timeout_into_each_probe(
 async def test_async_pick_region_rejects_an_empty_candidate_list() -> None:
     with pytest.raises(ValueError, match="at least one"):
         await pick_region_async([])
+
+
+@respx.mock
+def test_debug_log_shows_method_url_and_status_but_no_query_value_or_header() -> None:
+    respx.get(f"{BASE}/search_files/5G").mock(
+        return_value=httpx.Response(200, json={"Success": {"files": [], "has_more": False}})
+    )
+    lines: list[str] = []
+    t = Transport(BASE, "tok-secret", debug_log=lines.append)
+    t.send(Request("GET", "/search_files/5G", params={"q": "private words"}))
+    t.close()
+    assert lines[0] == f"GET {BASE}/search_files/5G?q=<redacted>"
+    assert re.fullmatch(r"-> 200 \(\d+ ms\)", lines[1])
+    assert "tok-secret" not in "".join(lines) and "private" not in "".join(lines)
+
+
+@respx.mock
+def test_debug_log_hides_a_path_that_holds_a_share_token() -> None:
+    respx.post(f"{BASE}/v1/shares/SHARETOKEN123/complete").mock(
+        return_value=httpx.Response(200, json={"Success": {}})
+    )
+    lines: list[str] = []
+    t = Transport(BASE, "tok", debug_log=lines.append)
+    t.send(build.complete_share("SHARETOKEN123"))
+    t.close()
+    assert lines[0] == f"POST {BASE}/<redacted>"
+    assert "SHARETOKEN123" not in "".join(lines)
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_async_debug_log_matches_the_sync_one() -> None:
+    respx.get(f"{BASE}/list_folders/5G").mock(return_value=httpx.Response(404, json={}))
+    lines: list[str] = []
+    t = AsyncTransport(BASE, "tok", debug_log=lines.append)
+    await t.send(build.list_folders("5G"))
+    await t.aclose()
+    assert lines[0] == f"GET {BASE}/list_folders/5G"
+    assert lines[1].startswith("-> 404 (")
+
+
+_SENTINEL = "Sentinel_CapToken_0123456789"
+
+
+def _token_builders() -> list[str]:
+    """Every request builder whose path carries a capability token or an upload session."""
+    names = []
+    for name, fn in inspect.getmembers(RequestBuilders, inspect.isfunction):
+        params = inspect.signature(fn).parameters
+        if "token" in params or "session_id" in params:
+            names.append(name)
+    return names
+
+
+def _dummy(param: inspect.Parameter) -> Any:
+    if param.name in ("token", "session_id"):
+        return _SENTINEL
+    if param.default is not inspect.Parameter.empty:
+        return param.default
+    by_name: dict[str, Any] = {
+        "index": 0,
+        "data": b"x",
+        "offset": 0,
+        "limit": 10,
+        "at_ms": 1,
+        "comment_id": "1",
+        "emoji": "fire",
+        "body": {},
+        "after": None,
+    }
+    return by_name.get(param.name, "x")
+
+
+@pytest.mark.parametrize("name", _token_builders())
+def test_a_debug_line_never_shows_a_capability_token(name: str) -> None:
+    fn = getattr(build, name)
+    args = {p.name: _dummy(p) for p in inspect.signature(fn).parameters.values()}
+    request = fn(**args)
+    assert request.redact_url, f"{name} puts a capability in its path without redact_url"
+    kwargs = prepare(request, "tok")
+    sent = httpx.Request(
+        kwargs["method"],
+        f"{BASE}{kwargs['url']}",
+        params=kwargs.get("params"),
+        extensions=kwargs.get("extensions"),
+    )
+    lines: list[str] = []
+    _debug_request(lines.append, sent)
+    assert _SENTINEL not in lines[0]
+
+
+def test_a_debug_log_that_raises_does_not_break_the_request() -> None:
+    def broken(_line: str) -> None:
+        raise BrokenPipeError(32, "Broken pipe")
+
+    with respx.mock:
+        respx.get(f"{BASE}/list_folders/5G").mock(
+            return_value=httpx.Response(200, json={"Success": {"folders": []}})
+        )
+        t = Transport(BASE, "tok", debug_log=broken)
+        assert t.send(build.list_folders("5G")).status_code == 200
+        t.close()

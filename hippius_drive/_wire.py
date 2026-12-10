@@ -176,7 +176,8 @@ class Request:
         authenticated: When false, the bearer token is not attached. Recipient
             and invite-preview routes are capabilities by themselves.
         redact_url: When true, a transport failure omits the request URL.
-            Share and invite tokens live in the path and must not land in logs.
+            Share and invite tokens, and upload session ids, live in the path
+            and must not land in logs or ``--debug`` lines.
     """
 
     method: str
@@ -679,6 +680,7 @@ class RequestBuilders:
             f"/upload/session/{_segment(session_id)}/chunk/{index}",
             content=data,
             headers={"Content-Type": "application/octet-stream"},
+            redact_url=True,
         )
 
     @staticmethod
@@ -691,7 +693,7 @@ class RequestBuilders:
         Returns:
             The request.
         """
-        return Request("GET", f"/upload/session/{_segment(session_id)}/status")
+        return Request("GET", f"/upload/session/{_segment(session_id)}/status", redact_url=True)
 
     @staticmethod
     def finalize_session(session_id: str) -> Request:
@@ -712,6 +714,7 @@ class RequestBuilders:
             f"/upload/session/{_segment(session_id)}/finalize",
             content=b"",
             replayable=False,
+            redact_url=True,
         )
 
     @staticmethod
@@ -724,7 +727,7 @@ class RequestBuilders:
         Returns:
             The request.
         """
-        return Request("DELETE", f"/upload/session/{_segment(session_id)}")
+        return Request("DELETE", f"/upload/session/{_segment(session_id)}", redact_url=True)
 
     @staticmethod
     def capabilities() -> Request:

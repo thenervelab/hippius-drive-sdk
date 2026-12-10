@@ -205,6 +205,14 @@ def test_search_text_mode_lines(env: dict[str, str | None]) -> None:
     assert "-  a.bin" in result.stdout
 
 
+def test_a_text_dry_run_without_a_path_has_no_trailing_spaces(
+    env: dict[str, str | None],
+) -> None:
+    result = invoke(["--output=text", "files", "search", "report", "--dry-run"], env)
+    assert result.exit_code == 0, result.stderr
+    assert result.stdout == "would search\n"
+
+
 @pytest.mark.parametrize("term", ["ab", "  a "])
 def test_search_refuses_a_short_term(env: dict[str, str | None], term: str) -> None:
     result = invoke(["files", "search", term], env)

@@ -176,7 +176,7 @@ def test_session_endpoints() -> None:
     assert chunk.content == b"xy"
     assert chunk.headers == {"Content-Type": "application/octet-stream"}
     assert build.session_status("s1").path == "/upload/session/s1/status"
-    assert build.delete_session("s1") == Request("DELETE", "/upload/session/s1")
+    assert build.delete_session("s1") == Request("DELETE", "/upload/session/s1", redact_url=True)
 
 
 def test_finalize_sends_an_explicit_empty_body() -> None:
