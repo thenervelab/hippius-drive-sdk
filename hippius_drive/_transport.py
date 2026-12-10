@@ -134,7 +134,7 @@ def _debug_url(request: httpx.Request) -> str:
 
 def _debug_request(log: DebugLog, request: httpx.Request) -> None:
     request.extensions[_STARTED] = time.monotonic()
-    log(f"{request.method} {_debug_url(request)}")
+    _quietly(log, f"{request.method} {_debug_url(request)}")
 
 
 def _debug_response(log: DebugLog, response: httpx.Response) -> None:
@@ -142,7 +142,13 @@ def _debug_response(log: DebugLog, response: httpx.Response) -> None:
     took = (
         "" if started is None else f" ({round((time.monotonic() - started) * _MS_PER_SECOND)} ms)"
     )
-    log(f"-> {response.status_code}{took}")
+    _quietly(log, f"-> {response.status_code}{took}")
+
+
+def _quietly(log: DebugLog, line: str) -> None:
+    """Hand ``line`` to ``log``; a failing log (a closed stderr) never breaks the request."""
+    with suppress(Exception):  # debug output is best effort
+        log(line)
 
 
 def _debug_hooks(log: DebugLog | None) -> dict[str, list[Callable[..., Any]]]:
