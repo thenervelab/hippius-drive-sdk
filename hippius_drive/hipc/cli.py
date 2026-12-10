@@ -608,18 +608,19 @@ def _created_lines(report: dict[str, Any]) -> list[str]:
     help="A drive to enroll; repeat for several.",
 )
 @click.option(
-    "--account",
+    "--owner",
+    "owner",
     metavar="SS58",
     default=None,
     help="The account that owns the drives; the configured one when omitted.",
 )
 @click.pass_obj
 def key_import(
-    run: Run, phrase_file: Path | None, drives: tuple[str, ...], account: str | None
+    run: Run, phrase_file: Path | None, drives: tuple[str, ...], owner: str | None
 ) -> None:
     """Enroll drives from the master phrase, at a terminal only; the phrase is not stored."""
     _require_terminal(run)
-    owner = keystore.check_account(account or _configured_account(run))
+    account = keystore.check_account(owner or _configured_account(run))
     root = keystore.directory(run.environ)
     labels = list(dict.fromkeys(label.strip() for label in drives))
     if any(not label for label in labels):
@@ -650,7 +651,7 @@ def key_import(
     for label in labels:
         folder = kdf.derive_folder_mnemonic(phrase, label)
         register_secret(folder)
-        drive_key = keystore.DriveKey(label, kdf.folder_hash(label), owner, folder)
+        drive_key = keystore.DriveKey(label, kdf.folder_hash(label), account, folder)
         rows.append(drive_key.row(keystore.write(root, drive_key)))
     run.emit(
         {"imported": rows},
@@ -661,9 +662,7 @@ def key_import(
 def _configured_account(run: Run) -> str:
     account = run.config().account_ss58
     if not account:
-        raise usage(
-            "no account is given", "pass `--account SS58`, the account that owns the drives"
-        )
+        raise usage("no account is given", "pass `--owner SS58`, the account that owns the drives")
     return account
 
 

@@ -297,6 +297,11 @@ def handoff_token(environ: Mapping[str, str]) -> str:
     Raises:
         HipcError: ``auth`` for a missing token or one for another origin (TENETS.md section 8).
     """
+    token = environ.get("HIPPIUS_TOKEN", "").strip()
+    if not token:
+        # hipc dispatches with no token when its profile holds none (amendment A): only the
+        # leaves that reach the server need one, and the user signs in, not the agent.
+        raise HipcError("auth", "hipc handed over no token", hint=LOGIN_HINT)
     origin = environ.get("HIPPIUS_TOKEN_ORIGIN", "").strip().rstrip("/")
     if origin != TOKEN_ORIGIN:
         # Unset fails closed too: only hipc's word that the token is production's lets it out.
@@ -306,7 +311,4 @@ def handoff_token(environ: Mapping[str, str]) -> str:
             f"hipc handed over a token and {said}; Drive takes tokens for {TOKEN_ORIGIN}",
             hint=LOGIN_HINT,
         )
-    token = environ.get("HIPPIUS_TOKEN", "").strip()
-    if not token:
-        raise HipcError("auth", "hipc handed over no token", hint=LOGIN_HINT)
     return token

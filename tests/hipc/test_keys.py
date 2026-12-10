@@ -51,7 +51,7 @@ def test_import_enrolls_each_drive_and_never_stores_the_phrase(
         "--drive",
         "work",
     ]
-    result = invoke([*args, "--account", SS58], env)
+    result = invoke([*args, "--owner", SS58], env)
     doc = document_of(result)
     assert [row["label"] for row in doc["imported"]] == ["default", "work"]
     assert MASTER not in result.stdout + result.stderr
@@ -80,7 +80,7 @@ def test_import_prompts_for_the_phrase_hidden(env: dict[str, str | None]) -> Non
 
 @pytest.mark.usefixtures("terminal")
 def test_import_refuses_a_bad_phrase(env: dict[str, str | None]) -> None:
-    args = ["--output", "text", "key", "import", "--drive", "d", "--account", SS58]
+    args = ["--output", "text", "key", "import", "--drive", "d", "--owner", SS58]
     result = invoke(args, env, input="not a phrase at all\n")
     assert result.exit_code == 2
     assert "not a valid recovery phrase" in result.stderr
@@ -90,13 +90,13 @@ def test_import_refuses_a_bad_phrase(env: dict[str, str | None]) -> None:
 @pytest.mark.usefixtures("terminal")
 def test_import_needs_an_account(env: dict[str, str | None]) -> None:
     error = error_of(invoke(["key", "import", "--drive", "d"], env, input=MASTER + "\n"))
-    assert "--account" in error["hint"]
+    assert "--owner" in error["hint"]
 
 
 @pytest.mark.usefixtures("terminal")
 def test_import_in_json_mode_needs_a_phrase_file(env: dict[str, str | None]) -> None:
     error = error_of(
-        invoke(["key", "import", "--drive", "d", "--account", SS58], env, input=MASTER + "\n")
+        invoke(["key", "import", "--drive", "d", "--owner", SS58], env, input=MASTER + "\n")
     )
     assert "--phrase-file" in error["hint"]
 
@@ -104,29 +104,28 @@ def test_import_in_json_mode_needs_a_phrase_file(env: dict[str, str | None]) -> 
 @pytest.mark.usefixtures("terminal")
 def test_import_refuses_a_malformed_account(env: dict[str, str | None]) -> None:
     assert (
-        error_of(invoke(["key", "import", "--drive", "d", "--account", "x/../y"], env))["code"]
+        error_of(invoke(["key", "import", "--drive", "d", "--owner", "x/../y"], env))["code"]
         == "usage"
     )
 
 
 @pytest.mark.usefixtures("terminal", "enrolled")
 def test_import_refuses_a_drive_already_enrolled(env: dict[str, str | None]) -> None:
-    error = error_of(invoke(["key", "import", "--drive", LABEL, "--account", SS58], env))
+    error = error_of(invoke(["key", "import", "--drive", LABEL, "--owner", SS58], env))
     assert "key delete --drive default --yes" in error["hint"]
 
 
 @pytest.mark.usefixtures("terminal")
 def test_import_refuses_an_empty_label(env: dict[str, str | None]) -> None:
     assert (
-        error_of(invoke(["key", "import", "--drive", " ", "--account", SS58], env))["code"]
-        == "usage"
+        error_of(invoke(["key", "import", "--drive", " ", "--owner", SS58], env))["code"] == "usage"
     )
 
 
 @pytest.mark.usefixtures("terminal")
 def test_import_dry_run_reads_no_phrase(env: dict[str, str | None]) -> None:
     doc = document_of(
-        invoke(["key", "import", "--drive", "work", "--account", SS58, "--dry-run"], env)
+        invoke(["key", "import", "--drive", "work", "--owner", SS58, "--dry-run"], env)
     )
     assert doc["plan"][0]["action"] == "import_key"
     assert doc["plan"][0]["path"].endswith(f"{kdf.folder_hash('work')}.key")
@@ -134,7 +133,7 @@ def test_import_dry_run_reads_no_phrase(env: dict[str, str | None]) -> None:
 
 
 def test_import_refuses_when_nobody_is_at_a_terminal(env: dict[str, str | None]) -> None:
-    result = invoke(["key", "import", "--drive", "d", "--account", SS58], env, input=MASTER + "\n")
+    result = invoke(["key", "import", "--drive", "d", "--owner", SS58], env, input=MASTER + "\n")
     assert result.exit_code == 2
     error = error_of(result)
     assert error["code"] == "usage"
@@ -150,8 +149,7 @@ def test_import_refuses_under_automation_even_at_a_terminal(
     monkeypatch.setattr(sys.stderr, "isatty", lambda: True, raising=False)
     env[variable] = "1"
     assert (
-        error_of(invoke(["key", "import", "--drive", "d", "--account", SS58], env))["code"]
-        == "usage"
+        error_of(invoke(["key", "import", "--drive", "d", "--owner", SS58], env))["code"] == "usage"
     )
 
 

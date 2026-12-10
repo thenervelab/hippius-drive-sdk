@@ -401,7 +401,7 @@ extension contract v1. `hipc drive files ...` runs it; it also runs on its own
 with the same grammar (`hipc-drive files list`). `hippius-drive` is unchanged.
 
 ```bash
-hipc-drive key import --drive default --account 5Grw...    # at a terminal: asks for the master phrase
+hipc-drive key import --drive default --owner 5Grw...      # at a terminal: asks for the master phrase
 hipc-drive key list                                         # enrolled drives; never the key
 hipc-drive key status [--drive L]                           # drive, account, token present
 hipc-drive key delete --drive L --yes                       # removes the local key only
@@ -417,7 +417,11 @@ hipc-drive files create PATH... --directory               # empty directories
 
 Every `files` command takes `--drive LABEL`; with one drive enrolled it may be
 left out. Global flags work anywhere on the line: `--output auto|text|json`,
-`--json`, `--yes`, `--dry-run`, `--no-input`, `--quiet`, `--debug`.
+`--json`, `--yes`, `--dry-run`, `--no-input`, `--quiet`, `--debug`. `hipc`
+takes its own global flags out of the words it forwards and puts these back
+once, right after the program name or after the command words; every command
+takes them in either place, and `--no-input` and `--quiet` are accepted even
+where there is nothing to ask or to quieten.
 
 - **Output.** `auto` is JSON when stdout is not a terminal, `CI` is set, or
   `AI_AGENT` is set and not `0`/`false`/`no`/`off`. A success is the resource
@@ -431,7 +435,8 @@ left out. Global flags work anywhere on the line: `--output auto|text|json`,
   at a terminal is asked instead. `--dry-run` prints
   `{"dry_run": true, "plan": [...], "confirmation": ...}` and sends nothing.
 - **Keys.** `key import` derives one folder key per `--drive` from the master
-  phrase and writes `~/.hippius/drive/<profile>/<folder_hash>.key` (0600, in a
+  phrase, for the account `--owner SS58` names (the configured `account_ss58`
+  when omitted; it is not `--account`, which is `hipc`'s own flag), and writes `~/.hippius/drive/<profile>/<folder_hash>.key` (0600, in a
   0700 directory; `HIPC_PROFILE`, else `default`). The phrase is not stored.
   It runs only when stdin and stderr are terminals and neither `CI` nor
   `AI_AGENT` is set, so the phrase never reaches an agent's transcript
@@ -450,7 +455,11 @@ left out. Global flags work anywhere on the line: `--output auto|text|json`,
   the server binds tokens to drives. Shares and invites need the master
   phrase and are not in this command.
 - **Handoff.** When `hipc` runs it (`HIPC_HANDOFF=1`), the token comes from
-  `HIPPIUS_TOKEN` only, and `HIPPIUS_TOKEN_ORIGIN` must say
+  `HIPPIUS_TOKEN` only. `hipc` runs it with no token when its profile holds
+  none: `key import`, `key list`, `key status` (`token_present: false`),
+  `key delete`, any `--dry-run`, `--help` and `__hipc` still work, and a
+  command that reaches the server fails `auth` (exit 1). A handed-over
+  token's `HIPPIUS_TOKEN_ORIGIN` must say
   `https://api.hippius.com` (unset is refused, `auth`); it goes
   only to `https://eu-central-1-arion.hippius.com` or
   `https://us-east-1-arion.hippius.com` (another server in the environment or
