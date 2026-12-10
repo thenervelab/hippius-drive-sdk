@@ -184,6 +184,7 @@ class Transport:
         timeout: float | httpx.Timeout = DEFAULT_TIMEOUT,
         *,
         sleep: Callable[[float], None] = time.sleep,
+        trust_env: bool = True,
     ) -> None:
         """Build the transport.
 
@@ -192,6 +193,9 @@ class Transport:
             token: The bearer token.
             timeout: Per-phase budget in seconds, or a full ``httpx.Timeout``.
             sleep: Injected so tests do not actually wait out the backoff.
+            trust_env: Let httpx read proxies, CA bundles and ``.netrc`` from
+                the environment. Pass False when the token must reach only
+                ``base_url`` and nothing the environment names.
         """
         if not token or not token.strip():
             raise ValueError("token is required")
@@ -199,8 +203,12 @@ class Transport:
         self.base_url = base_url.rstrip("/")
         self._token = token
         self._sleep = sleep
+        # A redirect is never followed: it would carry the bearer token elsewhere.
         self._client = httpx.Client(
-            base_url=self.base_url, timeout=_http_timeout(timeout, cap_write=True)
+            base_url=self.base_url,
+            timeout=_http_timeout(timeout, cap_write=True),
+            follow_redirects=False,
+            trust_env=trust_env,
         )
 
     def send(self, request: Request) -> httpx.Response:
@@ -300,6 +308,7 @@ class AsyncTransport:
         timeout: float | httpx.Timeout = DEFAULT_TIMEOUT,
         *,
         sleep: Callable[[float], Any] = asyncio.sleep,
+        trust_env: bool = True,
     ) -> None:
         """Build the transport.
 
@@ -310,6 +319,9 @@ class AsyncTransport:
                 ``httpx.Timeout``. A float leaves the write side uncapped,
                 because anyio applies it to the whole request body.
             sleep: Injected so tests do not actually wait out the backoff.
+            trust_env: Let httpx read proxies, CA bundles and ``.netrc`` from
+                the environment. Pass False when the token must reach only
+                ``base_url`` and nothing the environment names.
         """
         if not token or not token.strip():
             raise ValueError("token is required")
@@ -318,7 +330,10 @@ class AsyncTransport:
         self._token = token
         self._sleep = sleep
         self._client = httpx.AsyncClient(
-            base_url=self.base_url, timeout=_http_timeout(timeout, cap_write=False)
+            base_url=self.base_url,
+            timeout=_http_timeout(timeout, cap_write=False),
+            follow_redirects=False,
+            trust_env=trust_env,
         )
 
     async def send(self, request: Request) -> httpx.Response:
@@ -510,7 +525,9 @@ def _probe(client: httpx.Client, base_url: str, timeout: float) -> bool:
     return response.is_success
 
 
-def pick_region(candidates: Sequence[str] = REGIONS, timeout: float = PROBE_TIMEOUT) -> str:
+def pick_region(
+    candidates: Sequence[str] = REGIONS, timeout: float = PROBE_TIMEOUT, *, trust_env: bool = True
+) -> str:
     """Return the first candidate whose ``/health`` answers, else the first.
 
     Falling back to ``candidates[0]`` rather than raising is deliberate: a
@@ -521,6 +538,7 @@ def pick_region(candidates: Sequence[str] = REGIONS, timeout: float = PROBE_TIME
         candidates: Region base URLs, in preference order.
         timeout: Budget in seconds for each phase (connect, then read) of
             each probe; probes run in parallel.
+        trust_env: Let httpx read proxy and CA settings from the environment.
 
     Returns:
         The chosen base URL.
@@ -529,7 +547,9 @@ def pick_region(candidates: Sequence[str] = REGIONS, timeout: float = PROBE_TIME
         raise ValueError("pick_region needs at least one candidate")
     headers = {"User-Agent": USER_AGENT}
     with (
-        httpx.Client(timeout=timeout, headers=headers) as client,
+        httpx.Client(
+            timeout=timeout, headers=headers, follow_redirects=False, trust_env=trust_env
+        ) as client,
         ThreadPoolExecutor(len(candidates)) as pool,
     ):
         healthy = list(pool.map(lambda url: _probe(client, url, timeout), candidates))
@@ -540,7 +560,7 @@ def pick_region(candidates: Sequence[str] = REGIONS, timeout: float = PROBE_TIME
 
 
 async def pick_region_async(
-    candidates: Sequence[str] = REGIONS, timeout: float = PROBE_TIMEOUT
+    candidates: Sequence[str] = REGIONS, timeout: float = PROBE_TIMEOUT, *, trust_env: bool = True
 ) -> str:
     """Async twin of :func:`pick_region`.
 
@@ -548,6 +568,7 @@ async def pick_region_async(
         candidates: Region base URLs, in preference order.
         timeout: Budget in seconds for each phase (connect, then read) of
             each probe; probes run in parallel.
+        trust_env: Let httpx read proxy and CA settings from the environment.
 
     Returns:
         The chosen base URL.
@@ -563,7 +584,9 @@ async def pick_region_async(
         return response.is_success
 
     headers = {"User-Agent": USER_AGENT}
-    async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+    async with httpx.AsyncClient(
+        timeout=timeout, headers=headers, follow_redirects=False, trust_env=trust_env
+    ) as client:
         healthy = await asyncio.gather(*(probe(client, url) for url in candidates))
     for url, ok in zip(candidates, healthy, strict=True):
         if ok:

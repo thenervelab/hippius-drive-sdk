@@ -392,3 +392,66 @@ where some ids failed (HTTP 200 with per-id `errors`). A rejected input (a path
 containing `..`, a batch over the 1000-id cap, a replacement missing its
 `revision_seq`) is reported the same way, because from the command line those
 are user errors rather than defects.
+
+## `hipc-drive`: the `hipc` extension
+
+A second command, installed with the package, speaks the dialect of
+[`hipc`](https://github.com/thenervelab/hippius-cli) (its `TENETS.md`) and the
+extension contract v1. `hipc drive files ...` runs it; it also runs on its own
+with the same grammar (`hipc-drive files list`). `hippius-drive` is unchanged.
+
+```bash
+hipc-drive key import --drive default --account 5Grw...    # at a terminal: asks for the master phrase
+hipc-drive key list                                         # enrolled drives; never the key
+hipc-drive key status [--drive L]                           # drive, account, token present
+hipc-drive key delete --drive L --yes                       # removes the local key only
+hipc-drive files list [PREFIX] [--limit N] [--page-token T] [--all]
+hipc-drive files get PATH
+hipc-drive files search QUERY
+hipc-drive files upload LOCAL REMOTE [--recursive] [--overwrite --yes]
+hipc-drive files download REMOTE LOCAL [--recursive]
+hipc-drive files move FROM TO
+hipc-drive files delete PATH... --yes
+hipc-drive files create PATH... --directory               # empty directories
+```
+
+Every `files` command takes `--drive LABEL`; with one drive enrolled it may be
+left out. Global flags work anywhere on the line: `--output auto|text|json`,
+`--json`, `--yes`, `--dry-run`, `--no-input`, `--quiet`, `--debug`.
+
+- **Output.** `auto` is JSON when stdout is not a terminal, `CI` is set, or
+  `AI_AGENT` is set and not `0`/`false`/`no`/`off`. A success is the resource
+  itself; a page is `{"items": [...], "next_page_token": ...}`; `--all` is one
+  array. A failure is one `{"error": {...}}` object on stderr with every field
+  (`code`, `message`, `request_id`, `hint`, `retryable`, `side_effects`,
+  `http_status`, `retry_after_ms`, `details`), and the exit code is 0, 1 or 2
+  only. `code` is from `hipc`'s table, plus `extension_incompatible`.
+- **Guards.** `files delete`, `files upload --overwrite` and `key delete`
+  need `--yes` (else `confirmation_required`, exit 2, nothing sent); a person
+  at a terminal is asked instead. `--dry-run` prints
+  `{"dry_run": true, "plan": [...], "confirmation": ...}` and sends nothing.
+- **Keys.** `key import` derives one folder key per `--drive` from the master
+  phrase and writes `~/.hippius/drive/<profile>/<folder_hash>.key` (0600, in a
+  0700 directory; `HIPC_PROFILE`, else `default`). The phrase is not stored.
+  It runs only when stdin and stderr are terminals and neither `CI` nor
+  `AI_AGENT` is set, so the phrase never reaches an agent's transcript. A key
+  file that is a symlink, another user's, or readable by others is refused.
+- **Limit.** A folder key decrypts and signs for its own drive only, but the
+  token can still list, delete and unregister every drive of the account until
+  the server binds tokens to drives. Shares and invites need the master
+  phrase and are not in this command.
+- **Handoff.** When `hipc` runs it (`HIPC_HANDOFF=1`), the token comes from
+  `HIPPIUS_TOKEN` only, and must be for `https://api.hippius.com`; it goes
+  only to `https://eu-central-1-arion.hippius.com` or
+  `https://us-east-1-arion.hippius.com` (another server in the environment or
+  the config file is refused with `usage`), with no proxy or CA setting read
+  from the environment and no redirect followed. A `HIPC_CONTRACT` other than
+  1, or a `HIPC_VERSION` older than 0.21.0, is `extension_incompatible`.
+- **Machine interface.** `hipc-drive __hipc metadata` and
+  `hipc-drive __hipc schema` print JSON without the network or credentials.
+  The schema is read from the parser: each command's `path`, `about`,
+  `effect` (`read`, `write`, `delete`), `confirmation`, `args` and `flags`.
+
+Standalone, the token comes from `HIPPIUS_TOKEN` or the `token` in
+`~/.config/hippius-drive/config.toml`, and the server from `HIPPIUS_SERVER_URL`
+or `server_url` there.

@@ -46,6 +46,7 @@ login = [
 
 [project.scripts]
 hippius-drive = "hippius_drive.cli:run"
+hipc-drive = "hippius_drive.hipc.cli:run"
 
 [project.urls]
 Source = "https://github.com/thenervelab/hippius-drive-sdk"
@@ -124,6 +125,7 @@ convention = "google"
 # surface, and click passes every one by keyword. The argument-count rules
 # guard against wide internal APIs, which is not what these are.
 "hippius_drive/cli.py" = ["PLR0913", "PLR0917"]
+"hippius_drive/hipc/cli.py" = ["PLR0913", "PLR0917"]
 
 [tool.ruff.lint.pylint]
 max-args = 5
