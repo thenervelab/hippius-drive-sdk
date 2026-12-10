@@ -290,6 +290,7 @@ def test_another_users_key_file_is_refused(
     env: dict[str, str | None], enrolled: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     del enrolled
+    assert sys.platform != "win32"  # narrows os.geteuid for the type checker
     real = os.geteuid()
     calls = iter([real, real, real + 1])  # parent, store, then the file
     monkeypatch.setattr(keystore.os, "geteuid", lambda: next(calls, real))
