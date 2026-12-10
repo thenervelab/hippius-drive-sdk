@@ -68,6 +68,43 @@ jobs:
       - name: Audit workflows
         run: uvx zizmor==1.22.0 --persona=pedantic .github/workflows/
 
+  conformance:
+    name: conformance (${{ matrix.os }})
+    # hipc's extension contract v1 conformance kit. hippius-cli owns the kit; this
+    # job runs it against the hipc-drive entry point. The ref is a full commit SHA:
+    # docs/release.md says how to bump it.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      HIPPIUS_CLI_REF: 884e92dfd5ec50c1bd3402da739dd6462b9fa0e3  # hippius-cli main, 2026-12-10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out the conformance kit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: thenervelab/hippius-cli
+          ref: ${{ env.HIPPIUS_CLI_REF }}
+          path: hippius-cli
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
+        with:
+          python-version: "3.13"
+          enable-cache: true
+
+      - name: Install
+        # Runtime deps only, as the frozen binary.
+        run: uv sync --frozen --no-default-groups
+
+      - name: Run the conformance kit
+        run: python3 hippius-cli/extensions/conformance/check.py .venv/bin/hipc-drive
+
   e2e:
     name: e2e
     # Secrets are unavailable to fork pull requests, so the suite would skip
@@ -111,8 +148,8 @@ jobs:
   ci:
     name: ci
     # Single required check for branch protection: green only when every
-    # matrix leg and the audit job succeeded.
-    needs: [test, audit, e2e]
+    # matrix leg, the audit job and the conformance kit succeeded.
+    needs: [test, audit, conformance, e2e]
     if: always()
     runs-on: ubuntu-latest
     steps:
