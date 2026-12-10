@@ -217,8 +217,8 @@ jobs:
         with:
           enable-cache: false
 
-      # Only the runtime dependencies, the `login` extra (so `auth login` works in the
-      # binary) and the pinned PyInstaller: no test or lint tool ends up in the bundle.
+      # Only the runtime dependencies and the pinned PyInstaller: no test or lint tool, and
+      # not the `login` extra, which hipc-drive never imports, ends up in the bundle.
       # --no-build-package makes a missing wheel for the two packages whose wheel
       # coverage is thinnest a hard error rather than a silent compile from source.
       - name: Install
@@ -226,7 +226,7 @@ jobs:
           UV_PYTHON_PREFERENCE: ${{ matrix.python-preference }}
           UV_PYTHON: "3.13"
         run: >-
-          uv sync --frozen --no-default-groups --group freeze --extra login
+          uv sync --frozen --no-default-groups --group freeze
           --no-build-package cryptography --no-build-package argon2-cffi-bindings
 
       - name: Freeze

@@ -646,7 +646,7 @@ class Client:
         drives: Shared-drive invites and membership.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - keyword-only settings, not a wide positional API
         self,
         *,
         token: str,
@@ -654,6 +654,7 @@ class Client:
         server_url: str | None = None,
         timeout: float | httpx.Timeout = DEFAULT_TIMEOUT,
         transport: Transport | None = None,
+        trust_env: bool = True,
     ) -> None:
         """Build the client.
 
@@ -669,14 +670,17 @@ class Client:
             timeout: Per-phase budget in seconds, or a full ``httpx.Timeout``.
                 A float also bounds the region probe, at most ``PROBE_TIMEOUT``.
             transport: A pre-built transport, mainly for tests.
+            trust_env: Let httpx read proxies, CA bundles and ``.netrc`` from
+                the environment (its default). False keeps the token on the
+                server named here and nowhere the environment points.
         """
         self.identity = identity
         if transport is None:
             if not token or not token.strip():
                 raise ValueError("token is required")
             if server_url is None:
-                server_url = pick_region(timeout=_probe_timeout(timeout))
-            transport = Transport(server_url, token, timeout)
+                server_url = pick_region(timeout=_probe_timeout(timeout), trust_env=trust_env)
+            transport = Transport(server_url, token, timeout, trust_env=trust_env)
         self._transport = transport
         self.folders = FolderOps(self)
         self.files = FileOps(self)
@@ -1119,7 +1123,7 @@ class AsyncClient:
         drives: Shared-drive invites and membership.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - keyword-only settings, not a wide positional API
         self,
         *,
         token: str,
@@ -1127,6 +1131,7 @@ class AsyncClient:
         server_url: str | None = None,
         timeout: float | httpx.Timeout = DEFAULT_TIMEOUT,
         transport: AsyncTransport | None = None,
+        trust_env: bool = True,
     ) -> None:
         """Build the client.
 
@@ -1146,10 +1151,16 @@ class AsyncClient:
                 ``httpx.Timeout``. A float leaves the write side uncapped,
                 because anyio applies it to the whole request body.
             transport: A pre-built transport, mainly for tests.
+            trust_env: Let httpx read proxies, CA bundles and ``.netrc`` from
+                the environment (its default). False keeps the token on the
+                server named here and nowhere the environment points.
         """
         self.identity = identity
         self._transport = transport or AsyncTransport(
-            server_url if server_url is not None else REGIONS[0], token, timeout
+            server_url if server_url is not None else REGIONS[0],
+            token,
+            timeout,
+            trust_env=trust_env,
         )
         self.folders = AsyncFolderOps(self)
         self.files = AsyncFileOps(self)

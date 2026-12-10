@@ -1,9 +1,10 @@
 # PyInstaller spec for the frozen `hipc-drive` release binary (one directory, not one file).
 #
-# Build from the repository root, in an environment synced with the `freeze` group and the
-# `login` extra (release.yml does exactly this):
+# Build from the repository root, in an environment synced with the `freeze` group and
+# no extra (release.yml does exactly this). hipc-drive never signs in with an access key,
+# so the `login` extra (sr25519, coincurve, pycryptodome) is not bundled:
 #
-#     uv sync --frozen --no-default-groups --group freeze --extra login
+#     uv sync --frozen --no-default-groups --group freeze
 #     uv run --no-sync pyinstaller --noconfirm --clean packaging/hipc-drive.spec
 #
 # Output: dist/hipc-drive/{hipc-drive, _internal/}. packaging/package.sh turns that into
@@ -18,9 +19,9 @@ from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
-# The console entry point the binary runs, as `module:function`. The only line to change
-# when the contract entry point lands: "hippius_drive.hipc_cli:run".
-ENTRY = "hippius_drive.cli:run"
+# The console entry point the binary runs, as `module:function`: the hipc extension
+# contract command (pyproject's `hipc-drive` script).
+ENTRY = "hippius_drive.hipc.cli:run"
 
 # The executable's name, which is also the program name click prints in --help.
 NAME = "hipc-drive"
@@ -43,19 +44,12 @@ launcher.write_text(
 datas = collect_data_files("mnemonic")
 
 hiddenimports = [
-    # Every SDK module, including those imported inside functions (the login extra's
-    # wallet module is imported lazily so the core install works without it).
-    *collect_submodules("hippius_drive"),
-    # wallet.py loads sr25519 through importlib.import_module, which analysis cannot see.
-    "sr25519",
+    # Every SDK module, including those imported inside functions, but not the access-key
+    # wallet: it needs the login extra, which is not installed, and hipc-drive never
+    # reaches it (hippius_drive.auth imports it only inside login()).
+    *collect_submodules("hippius_drive", filter=lambda name: name != "hippius_drive.crypto.wallet"),
     # argon2-cffi and pynacl load their compiled cffi modules through the cffi runtime.
     "_cffi_backend",
-    # coincurve ships its own copy of the cffi runtime, which its compiled
-    # _libsecp256k1 imports from C; analysis cannot see that import, and without it the
-    # binary reports the login extra as missing. packaging/smoke.sh runs `auth login`
-    # offline to catch this.
-    *collect_submodules("coincurve"),
-    "coincurve._cffi_backend",
 ]
 
 a = Analysis(
@@ -63,8 +57,20 @@ a = Analysis(
     pathex=[str(root)],
     datas=datas,
     hiddenimports=hiddenimports,
-    # Standard-library pieces a CLI never touches; each is megabytes of _internal/.
-    excludes=["tkinter", "_tkinter", "unittest", "pydoc_data", "lib2to3", "idlelib"],
+    # Standard-library pieces a CLI never touches, and the login extra should it be
+    # installed in the build environment anyway.
+    excludes=[
+        "tkinter",
+        "_tkinter",
+        "unittest",
+        "pydoc_data",
+        "lib2to3",
+        "idlelib",
+        "hippius_drive.crypto.wallet",
+        "sr25519",
+        "coincurve",
+        "Crypto",
+    ],
     noarchive=False,
     optimize=0,
 )

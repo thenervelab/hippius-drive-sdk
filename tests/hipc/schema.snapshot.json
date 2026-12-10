@@ -1,0 +1,641 @@
+{
+  "schema_version": 1,
+  "global_flags": [
+    {
+      "name": "--output",
+      "value_name": "OUTPUT",
+      "required": false,
+      "repeats": false,
+      "possible_values": [
+        "auto",
+        "text",
+        "json"
+      ],
+      "default": "auto",
+      "help": "auto is JSON when stdout is not a terminal, CI is set, or AI_AGENT is set and not off"
+    },
+    {
+      "name": "--json",
+      "value_name": null,
+      "required": false,
+      "repeats": false,
+      "possible_values": [],
+      "default": null,
+      "help": "Same as --output json"
+    },
+    {
+      "name": "--yes",
+      "value_name": null,
+      "required": false,
+      "repeats": false,
+      "possible_values": [],
+      "default": null,
+      "help": "Confirm a delete or an overwrite"
+    },
+    {
+      "name": "--dry-run",
+      "value_name": null,
+      "required": false,
+      "repeats": false,
+      "possible_values": [],
+      "default": null,
+      "help": "Print the plan and send nothing"
+    },
+    {
+      "name": "--no-input",
+      "value_name": null,
+      "required": false,
+      "repeats": false,
+      "possible_values": [],
+      "default": null,
+      "help": "Never prompt"
+    },
+    {
+      "name": "--quiet",
+      "value_name": null,
+      "required": false,
+      "repeats": false,
+      "possible_values": [],
+      "default": null,
+      "help": "Drop text-mode notes; never an error"
+    },
+    {
+      "name": "--debug",
+      "value_name": null,
+      "required": false,
+      "repeats": false,
+      "possible_values": [],
+      "default": null,
+      "help": "Print a traceback for an unexpected failure"
+    }
+  ],
+  "commands": [
+    {
+      "path": [
+        "files",
+        "create"
+      ],
+      "about": "Create empty directories, so they list before a file is in them.",
+      "effect": "write",
+      "confirmation": false,
+      "confirmation_when": null,
+      "pagination": false,
+      "args": [
+        {
+          "name": "paths",
+          "value_name": "PATHS",
+          "required": true,
+          "repeats": true,
+          "possible_values": [],
+          "default": null,
+          "help": "Directory paths in the drive"
+        }
+      ],
+      "flags": [
+        {
+          "name": "--directory",
+          "value_name": null,
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "Create PATHs as empty directories (required in v1)."
+        },
+        {
+          "name": "--drive",
+          "value_name": "LABEL",
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "The enrolled drive to act on; the only one when omitted."
+        }
+      ]
+    },
+    {
+      "path": [
+        "files",
+        "delete"
+      ],
+      "about": "Delete files; there is no undo.",
+      "effect": "delete",
+      "confirmation": true,
+      "confirmation_when": null,
+      "pagination": false,
+      "args": [
+        {
+          "name": "paths",
+          "value_name": "PATHS",
+          "required": true,
+          "repeats": true,
+          "possible_values": [],
+          "default": null,
+          "help": "Paths, or 64-character file ids"
+        }
+      ],
+      "flags": [
+        {
+          "name": "--drive",
+          "value_name": "LABEL",
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "The enrolled drive to act on; the only one when omitted."
+        }
+      ]
+    },
+    {
+      "path": [
+        "files",
+        "download"
+      ],
+      "about": "Download REMOTE and decrypt it to LOCAL, replacing a file there.",
+      "effect": "read",
+      "confirmation": false,
+      "confirmation_when": null,
+      "pagination": false,
+      "args": [
+        {
+          "name": "remote",
+          "value_name": "REMOTE",
+          "required": true,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "A path, or a 64-character file id"
+        },
+        {
+          "name": "local",
+          "value_name": "LOCAL",
+          "required": true,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "Where to write it"
+        }
+      ],
+      "flags": [
+        {
+          "name": "--recursive",
+          "value_name": null,
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "REMOTE is a directory: download every file under it."
+        },
+        {
+          "name": "--drive",
+          "value_name": "LABEL",
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "The enrolled drive to act on; the only one when omitted."
+        }
+      ]
+    },
+    {
+      "path": [
+        "files",
+        "get"
+      ],
+      "about": "One file's metadata.",
+      "effect": "read",
+      "confirmation": false,
+      "confirmation_when": null,
+      "pagination": false,
+      "args": [
+        {
+          "name": "path",
+          "value_name": "PATH",
+          "required": true,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "The file's path in the drive"
+        }
+      ],
+      "flags": [
+        {
+          "name": "--drive",
+          "value_name": "LABEL",
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "The enrolled drive to act on; the only one when omitted."
+        }
+      ]
+    },
+    {
+      "path": [
+        "files",
+        "list"
+      ],
+      "about": "One directory of the drive, folders first.",
+      "effect": "read",
+      "confirmation": false,
+      "confirmation_when": null,
+      "pagination": true,
+      "args": [
+        {
+          "name": "prefix",
+          "value_name": "PREFIX",
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "The directory; the root when omitted"
+        }
+      ],
+      "flags": [
+        {
+          "name": "--limit",
+          "value_name": "COUNT",
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "Items per page, at most 200; 100 by default."
+        },
+        {
+          "name": "--page-token",
+          "value_name": "TOKEN",
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "The page to fetch, from a previous answer's next_page_token."
+        },
+        {
+          "name": "--all",
+          "value_name": null,
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "Follow every page: one JSON array."
+        },
+        {
+          "name": "--drive",
+          "value_name": "LABEL",
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "The enrolled drive to act on; the only one when omitted."
+        }
+      ]
+    },
+    {
+      "path": [
+        "files",
+        "move"
+      ],
+      "about": "Move or rename a file without uploading it again.",
+      "effect": "write",
+      "confirmation": false,
+      "confirmation_when": null,
+      "pagination": false,
+      "args": [
+        {
+          "name": "from_path",
+          "value_name": "FROM",
+          "required": true,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "Where the file is"
+        },
+        {
+          "name": "to_path",
+          "value_name": "TO",
+          "required": true,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "Where it goes"
+        }
+      ],
+      "flags": [
+        {
+          "name": "--drive",
+          "value_name": "LABEL",
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "The enrolled drive to act on; the only one when omitted."
+        }
+      ]
+    },
+    {
+      "path": [
+        "files",
+        "search"
+      ],
+      "about": "Files whose names match QUERY, in every drive of the account.",
+      "effect": "read",
+      "confirmation": false,
+      "confirmation_when": null,
+      "pagination": true,
+      "args": [
+        {
+          "name": "query",
+          "value_name": "QUERY",
+          "required": true,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "At least 3 characters"
+        }
+      ],
+      "flags": [
+        {
+          "name": "--limit",
+          "value_name": "COUNT",
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "Items per page, at most 200; 100 by default."
+        },
+        {
+          "name": "--page-token",
+          "value_name": "TOKEN",
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "The page to fetch, from a previous answer's next_page_token."
+        },
+        {
+          "name": "--all",
+          "value_name": null,
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "Follow every page: one JSON array."
+        },
+        {
+          "name": "--drive",
+          "value_name": "LABEL",
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "The enrolled drive to act on; the only one when omitted."
+        }
+      ]
+    },
+    {
+      "path": [
+        "files",
+        "upload"
+      ],
+      "about": "Encrypt LOCAL on this machine and upload it to REMOTE.",
+      "effect": "write",
+      "confirmation": true,
+      "confirmation_when": "`--overwrite` is given",
+      "pagination": false,
+      "args": [
+        {
+          "name": "local",
+          "value_name": "LOCAL",
+          "required": true,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "The file, or with --recursive the directory"
+        },
+        {
+          "name": "remote",
+          "value_name": "REMOTE",
+          "required": true,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "Where it goes"
+        }
+      ],
+      "flags": [
+        {
+          "name": "--overwrite",
+          "value_name": null,
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "Replace what is there, by compare-and-swap; needs --yes."
+        },
+        {
+          "name": "--recursive",
+          "value_name": null,
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "LOCAL is a directory: upload every file under it."
+        },
+        {
+          "name": "--drive",
+          "value_name": "LABEL",
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "The enrolled drive to act on; the only one when omitted."
+        }
+      ]
+    },
+    {
+      "path": [
+        "key",
+        "delete"
+      ],
+      "about": "Remove a drive's key from this machine; the drive and its files stay.",
+      "effect": "delete",
+      "confirmation": true,
+      "confirmation_when": null,
+      "pagination": false,
+      "args": [],
+      "flags": [
+        {
+          "name": "--drive",
+          "value_name": "LABEL",
+          "required": true,
+          "repeats": false,
+          "possible_values": [],
+          "default": "Sentinel.UNSET",
+          "help": "The drive whose key to remove."
+        }
+      ]
+    },
+    {
+      "path": [
+        "key",
+        "import"
+      ],
+      "about": "Enroll drives from the master phrase, at a terminal only; the phrase is not stored.",
+      "effect": "write",
+      "confirmation": false,
+      "confirmation_when": null,
+      "pagination": false,
+      "args": [],
+      "flags": [
+        {
+          "name": "--phrase-file",
+          "value_name": "PHRASE_FILE",
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "The master phrase in an owner-only file; asked for, hidden, when omitted."
+        },
+        {
+          "name": "--drive",
+          "value_name": "LABEL",
+          "required": true,
+          "repeats": true,
+          "possible_values": [],
+          "default": "Sentinel.UNSET",
+          "help": "A drive to enroll; repeat for several."
+        },
+        {
+          "name": "--account",
+          "value_name": "SS58",
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "The account that owns the drives; the configured one when omitted."
+        }
+      ]
+    },
+    {
+      "path": [
+        "key",
+        "list"
+      ],
+      "about": "The drives this machine holds keys for.",
+      "effect": "read",
+      "confirmation": false,
+      "confirmation_when": null,
+      "pagination": false,
+      "args": [],
+      "flags": []
+    },
+    {
+      "path": [
+        "key",
+        "status"
+      ],
+      "about": "Which drive and account the files commands would use, and whether a token is set.",
+      "effect": "read",
+      "confirmation": false,
+      "confirmation_when": null,
+      "pagination": false,
+      "args": [],
+      "flags": [
+        {
+          "name": "--drive",
+          "value_name": "LABEL",
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "The drive; the only one when omitted."
+        }
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": "usage",
+      "exit": 2,
+      "meaning": "the invocation is wrong: a flag, an argument, a variable, or a local file",
+      "flag": null
+    },
+    {
+      "code": "confirmation_required",
+      "exit": 2,
+      "meaning": "the command needs a confirmation, and --yes was not passed",
+      "flag": "--yes"
+    },
+    {
+      "code": "extension_incompatible",
+      "exit": 2,
+      "meaning": "hipc-drive and hipc do not speak the same contract version; the hint names the `brew upgrade` that fixes it",
+      "flag": null
+    },
+    {
+      "code": "auth",
+      "exit": 1,
+      "meaning": "401, or no token is configured",
+      "flag": null
+    },
+    {
+      "code": "permission",
+      "exit": 1,
+      "meaning": "403",
+      "flag": null
+    },
+    {
+      "code": "not_found",
+      "exit": 1,
+      "meaning": "404, or no file at the path",
+      "flag": null
+    },
+    {
+      "code": "conflict",
+      "exit": 1,
+      "meaning": "409: another client changed the file first, or the path is taken",
+      "flag": null
+    },
+    {
+      "code": "payment_required",
+      "exit": 1,
+      "meaning": "402: over the plan or out of credits",
+      "flag": null
+    },
+    {
+      "code": "validation",
+      "exit": 1,
+      "meaning": "400, or any other status this table does not name",
+      "flag": null
+    },
+    {
+      "code": "rate_limited",
+      "exit": 1,
+      "meaning": "429",
+      "flag": null
+    },
+    {
+      "code": "timeout",
+      "exit": 1,
+      "meaning": "the request ran out of time",
+      "flag": null
+    },
+    {
+      "code": "unavailable",
+      "exit": 1,
+      "meaning": "the connection failed, or 502, 503, or 504",
+      "flag": null
+    },
+    {
+      "code": "partial_failure",
+      "exit": 1,
+      "meaning": "part of a multi-file command failed; stdout holds what was done",
+      "flag": null
+    },
+    {
+      "code": "internal",
+      "exit": 1,
+      "meaning": "500, an answer hipc-drive cannot read, or a file that will not decrypt",
+      "flag": null
+    }
+  ]
+}

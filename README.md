@@ -43,7 +43,8 @@ put the same bytes on the wire; the clients still differ in region selection
 and in how a float timeout applies to request-body writes.
 
 See [docs/quickstart.md](docs/quickstart.md) for the full walkthrough, and
-[docs/cli.md](docs/cli.md) for the `hippius-drive` command line.
+[docs/cli.md](docs/cli.md) for the `hippius-drive` command line, and for
+`hipc-drive`, the same files in the grammar of `hipc` (`hipc drive files ...`).
 
 **Agents:** read [AGENTS.md](AGENTS.md). It is the instruction set for using
 this SDK and for changing this repository. Point an agent at that file.

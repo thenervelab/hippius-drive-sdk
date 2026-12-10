@@ -81,7 +81,8 @@ def test_a_float_client_timeout_bounds_the_region_probe(
     # region, but a generous budget must not stretch the probe past its default.
     seen: list[float] = []
 
-    def fake_pick_region(*, timeout: float) -> str:
+    def fake_pick_region(*, timeout: float, trust_env: bool) -> str:
+        assert trust_env
         seen.append(timeout)
         return BASE
 
