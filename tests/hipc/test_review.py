@@ -91,16 +91,48 @@ def test_a_local_failure_after_an_upload_is_partial_with_the_report(
 
 
 @pytest.mark.usefixtures("enrolled")
-@respx.mock
 def test_a_local_failure_before_any_write_keeps_exit_2(
     env: dict[str, str | None], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    empty_state()
-    fail_on_call(monkeypatch, 1, PermissionError(13, "Permission denied", "a.txt"))
+    def unreadable(*_args: Any) -> Any:
+        raise PermissionError(13, "Permission denied", "a.txt")
+
+    monkeypatch.setattr("hippius_drive.cli._list_remote", unreadable)
     result = invoke(["files", "upload", str(tree(tmp_path, "a.txt")), "w", "--recursive"], env)
     error = error_of(result)
     assert (result.exit_code, error["code"], error["side_effects"]) == (2, "usage", "none")
     assert result.stdout == ""
+
+
+@pytest.mark.usefixtures("enrolled")
+@pytest.mark.parametrize(
+    ("exc", "code"),
+    [
+        (KeyboardInterrupt(), "internal"),
+        (OSError(5, "Input/output error", "a.txt"), "partial_failure"),
+    ],
+)
+@respx.mock
+def test_a_failure_inside_the_only_write_may_have_landed(
+    env: dict[str, str | None],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    exc: BaseException,
+    code: str,
+) -> None:
+    empty_state()
+    fail_on_call(monkeypatch, 1, exc)
+    local = tree(tmp_path, "a.txt") / "a.txt"
+    result = invoke(["files", "upload", str(local), "w/a.txt"], env)
+    error = error_of(result)
+    assert (result.exit_code, error["code"], error["side_effects"]) == (1, code, "partial")
+    assert error["retryable"] is False
+
+
+def test_a_local_error_with_no_file_name_does_not_say_none() -> None:
+    error = run_state().error_for(OSError(28, "No space left on device"))
+    assert error.message == "cannot use a local file: No space left on device"
+    assert "None" not in error.message
 
 
 @pytest.mark.usefixtures("enrolled")
@@ -203,10 +235,36 @@ def test_a_hipc_error_after_a_write_is_left_as_it_is() -> None:
 
 
 def test_an_interrupt_with_no_prompt_open_says_so() -> None:
-    state = run_state()
-    assert state.error_for(click.Abort()).message == "the command was interrupted"
-    state.prompting = True
-    assert state.error_for(click.Abort()).message == "the prompt was not answered"
+    assert run_state().error_for(click.Abort()).message == "the command was interrupted"
+
+
+@pytest.mark.parametrize("answer", ["", "\x03"])
+def test_a_phrase_prompt_closed_unanswered_is_usage(
+    env: dict[str, str | None], monkeypatch: pytest.MonkeyPatch, answer: str
+) -> None:
+    monkeypatch.setattr("hippius_drive.hipc.cli._require_terminal", lambda _run: None)
+    if answer:
+        monkeypatch.setattr("click.prompt", _interrupt)
+    args = ["--output", "text", "key", "import", "--drive", "d", "--account", SS58]
+    result = invoke(args, env, input=answer)
+    assert result.exit_code == 2
+    assert "error: the prompt was not answered" in result.stderr
+
+
+def _interrupt(*_args: Any, **_kwargs: Any) -> str:
+    raise KeyboardInterrupt
+
+
+@pytest.mark.usefixtures("enrolled")
+@pytest.mark.parametrize("answer", ["", "n\n"])
+def test_a_confirmation_closed_or_declined_sends_nothing(
+    env: dict[str, str | None], monkeypatch: pytest.MonkeyPatch, answer: str
+) -> None:
+    monkeypatch.setattr("hippius_drive.hipc.state.Run.can_prompt", lambda _self: True)
+    result = invoke(["--output", "text", "files", "delete", "w/a.txt"], env, input=answer)
+    assert result.exit_code == 2
+    assert "error: the prompt to delete" in result.stderr
+    assert "hint: pass `--yes` to confirm" in result.stderr
 
 
 def test_an_unexpected_value_error_is_internal_not_usage() -> None:

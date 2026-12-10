@@ -454,7 +454,9 @@ left out. Global flags work anywhere on the line: `--output auto|text|json`,
   `https://api.hippius.com` (unset is refused, `auth`); it goes
   only to `https://eu-central-1-arion.hippius.com` or
   `https://us-east-1-arion.hippius.com` (another server in the environment or
-  the config file is refused with `usage`), with no proxy or CA setting read
+  the config file is refused with `usage`, naming its host, without any user
+  info, path or query, and `details` `{"host", "source"}`, where `source` is
+  `HIPPIUS_SERVER_URL` or `config`), with no proxy or CA setting read
   from the environment and no redirect followed. A missing or refused token
   asks the user to run `hipc auth login --extension drive --paste`. A
   `HIPC_CONTRACT` other than 1, or a `HIPC_VERSION` older than 0.21.0, is

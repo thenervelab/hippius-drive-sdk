@@ -18,7 +18,7 @@ from typing import Any, NoReturn
 
 import click
 
-from hippius_drive import __version__, errors
+from hippius_drive import __version__, _config, errors
 from hippius_drive import cli as legacy
 from hippius_drive.client import Client
 from hippius_drive.crypto import hashes, kdf
@@ -178,7 +178,7 @@ def main(ctx: click.Context) -> None:
         return
     hipc_env.check_contract(run.environ)
     if run.handoff:
-        hipc_env.check_handoff_server(run.config().server_url)
+        hipc_env.check_handoff_server(run.config().server_url, run.environ, _config.CONFIG_PATH)
 
 
 @main.group()

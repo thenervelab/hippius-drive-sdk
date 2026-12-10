@@ -10,7 +10,9 @@ import re
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TextIO
+from urllib.parse import urlsplit
 
 from hippius_drive.hipc.failure import LOGIN_HINT, HipcError, usage
 
@@ -28,6 +30,9 @@ DRIVE_HOSTS = (
 
 TOKEN_ORIGIN = "https://api.hippius.com"  # noqa: S105 - an origin, not a token
 """The origin ``hipc`` hands a token over for."""
+
+ENV_SERVER = "HIPPIUS_SERVER_URL"
+"""The variable that names the Drive server."""
 
 FORMULA = "thenervelab/tap/hipc-drive"
 HIPC_FORMULA = "thenervelab/tap/hipc"
@@ -225,21 +230,59 @@ def handed_over(environ: Mapping[str, str]) -> bool:
     return environ.get("HIPC_HANDOFF", "").strip() == "1"
 
 
-def check_handoff_server(server_url: str | None) -> None:
+def check_handoff_server(
+    server_url: str | None, environ: Mapping[str, str], config_path: Path
+) -> None:
     """Refuse a handed-over run whose Drive server is not one of :data:`DRIVE_HOSTS`.
+
+    The refusal names the host, without any user name, password, path or query
+    the URL holds, and the place it was set: the variable or the config file.
 
     Args:
         server_url: The Drive server the settings name, or None to probe the regions.
+        environ: The environment, to tell whether ``HIPPIUS_SERVER_URL`` set it.
+        config_path: The config file, named in the hint when it set the server.
 
     Raises:
-        HipcError: ``usage``, naming the variable to change.
+        HipcError: ``usage``, naming the host and where to change it.
     """
-    if server_url is not None and server_url.strip().rstrip("/") not in DRIVE_HOSTS:
-        raise usage(
-            "a token hipc handed over goes only to the Hippius Drive servers, and the "
-            "Drive server is set to another host",
-            "unset HIPPIUS_SERVER_URL, or set it to " + " or ".join(DRIVE_HOSTS),
-        )
+    if server_url is None or server_url.strip().rstrip("/") in DRIVE_HOSTS:
+        return
+    host = _host_of(server_url)
+    shown = f"`{host}`" if host else "a value that is not a URL"
+    allowed = " or ".join(DRIVE_HOSTS)
+    if environ.get(ENV_SERVER):
+        source = ENV_SERVER
+        hint = f"unset {ENV_SERVER}, or set it to {allowed}"
+    else:
+        source = "config"
+        hint = f"remove `server_url` from {config_path}, or set it to {allowed}"
+    raise HipcError(
+        "usage",
+        f"the Drive server is set to {shown}, which is not a Hippius Drive host: a token "
+        "hipc handed over goes only to the Hippius Drive servers",
+        hint=hint,
+        details={"host": host, "source": source},
+    )
+
+
+_HOST_CHARS = re.compile(r"[^a-z0-9.:\[\]-]")
+
+
+def _host_of(url: str) -> str | None:
+    """The host and port of ``url``, without user info, path or query, or None."""
+    try:
+        parts = urlsplit(url.strip())
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return None
+    if not host:
+        return None
+    host = _HOST_CHARS.sub("?", host)
+    named = f"[{host}]" if ":" in host else host
+    if parts.scheme != "https" and any(f"//{host}" in drive for drive in DRIVE_HOSTS):
+        named = f"{parts.scheme}://{named}"
+    return f"{named}:{port}" if port is not None else named
 
 
 def handoff_token(environ: Mapping[str, str]) -> str:

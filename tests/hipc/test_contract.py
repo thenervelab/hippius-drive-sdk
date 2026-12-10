@@ -337,7 +337,32 @@ def test_handoff_refuses_another_server_in_the_environment(
 ) -> None:
     result = invoke(["files", "list"], handoff(env, HIPPIUS_SERVER_URL=url))
     assert result.exit_code == 2
-    assert "HIPPIUS_SERVER_URL" in error_of(result)["hint"]
+    error = error_of(result)
+    assert error["hint"].startswith("unset HIPPIUS_SERVER_URL")
+    host = url.removeprefix("https://")
+    assert error["message"].startswith(f"the Drive server is set to `{host}`, which is not")
+    assert error["details"] == {"host": host, "source": "HIPPIUS_SERVER_URL"}
+
+
+@pytest.mark.parametrize(
+    ("url", "host"),
+    [
+        ("https://user:pw@evil.test:8443/x?token=q#f", "evil.test:8443"),
+        ("http://eu-central-1-arion.hippius.com", "http://eu-central-1-arion.hippius.com"),
+        ("https://[::1]/", "[::1]"),
+        ("https://ev\u202eil.test", "ev?il.test"),
+        ("not a url", None),
+        ("https://h:99999", None),
+    ],
+)
+def test_the_handoff_refusal_names_only_the_host(
+    env: dict[str, str | None], url: str, host: str | None
+) -> None:
+    error = error_of(invoke(["files", "list"], handoff(env, HIPPIUS_SERVER_URL=url)))
+    assert error["details"]["host"] == host
+    said = json.dumps(error)
+    for secret in ("user", "pw", "token=q", "/x", "#f"):
+        assert secret not in said
 
 
 def test_handoff_refuses_another_server_in_the_config_file(
@@ -346,7 +371,12 @@ def test_handoff_refuses_another_server_in_the_config_file(
     config = tmp_path / "c.toml"
     config.write_text('server_url = "https://evil.test"\n')
     monkeypatch.setattr("hippius_drive._config.CONFIG_PATH", config)
-    assert error_of(invoke(["key", "list"], handoff(env)))["code"] == "usage"
+    error = error_of(invoke(["key", "list"], handoff(env)))
+    assert error["code"] == "usage"
+    assert "`evil.test`" in error["message"]
+    assert error["details"] == {"host": "evil.test", "source": "config"}
+    assert error["hint"].startswith(f"remove `server_url` from {config}")
+    assert "HIPPIUS_SERVER_URL" not in error["hint"]
 
 
 @pytest.mark.usefixtures("enrolled")

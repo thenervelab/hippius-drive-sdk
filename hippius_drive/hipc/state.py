@@ -45,7 +45,6 @@ class Run:
         environ: The environment the run started with.
         written: Writes the server accepted so far.
         uncertain: A write failed after it was sent, so it may have landed.
-        prompting: A prompt is open, so an end of input or Ctrl-C answers it.
     """
 
     flags: hipc_env.Globals
@@ -53,7 +52,6 @@ class Run:
     environ: Mapping[str, str]
     written: int = 0
     uncertain: bool = False
-    prompting: bool = False
     _config: Config | None = field(default=None, repr=False)
 
     @property
@@ -183,29 +181,43 @@ class Run:
                 f"this would {action}, and `--yes` was not passed",
                 hint="pass `--yes` to confirm",
             )
-        answer = self.ask(f"this will {action}; continue? [y/N]", default="", show_default=False)
-        if str(answer).strip().lower() not in ("y", "yes"):
-            raise HipcError(
-                "confirmation_required",
-                f"the prompt to {action} was not answered yes",
-                hint="pass `--yes` to confirm",
-            )
+        declined = HipcError(
+            "confirmation_required",
+            f"the prompt to {action} was not answered yes",
+            hint="pass `--yes` to confirm",
+        )
+        answer = self.ask(
+            f"this will {action}; continue? [y/N]",
+            unanswered=declined,
+            default="",
+            show_default=False,
+        )
+        if answer.strip().lower() not in ("y", "yes"):
+            raise declined
 
-    def ask(self, text: str, **kwargs: Any) -> str:
-        """Prompt on stderr, noting that a prompt is open while it waits.
+    def ask(self, text: str, *, unanswered: HipcError | None = None, **kwargs: Any) -> str:
+        """Prompt on stderr; an end of input or Ctrl-C at the prompt is not an answer.
 
         Args:
             text: The question.
+            unanswered: The error when nobody answers; a ``usage`` error by default.
             **kwargs: Passed to ``click.prompt``.
 
         Returns:
             The answer.
+
+        Raises:
+            HipcError: ``unanswered``, when the prompt is closed without an answer.
         """
-        self.prompting = True
         try:
             return str(click.prompt(text, err=True, **kwargs))
-        finally:
-            self.prompting = False
+        except (click.Abort, KeyboardInterrupt, EOFError) as exc:
+            # End the prompt's line, so the error starts one of its own.
+            click.echo(err=True)
+            error = unanswered or usage(
+                "the prompt was not answered", "pass the value as a flag instead"
+            )
+            raise error from exc
 
     def error_for(self, exc: BaseException) -> HipcError:
         """The error object for any failure, honest about what may already have been written.
@@ -250,13 +262,15 @@ class Run:
         if isinstance(exc, click.UsageError):
             return _usage_error(exc)
         if isinstance(exc, (click.Abort, KeyboardInterrupt, EOFError)):
-            if self.prompting:
-                return usage("the prompt was not answered", "pass the value as a flag instead")
+            # A prompt turns its own interrupt into an error in ask(); this one came mid-run.
             return HipcError("internal", "the command was interrupted")
         if isinstance(exc, click.ClickException):
             return usage(exc.format_message())
         if isinstance(exc, OSError):
-            return usage(f"cannot use `{exc.filename}`: {exc.strerror}")
+            reason = exc.strerror or str(exc)
+            if exc.filename is None:
+                return usage(f"cannot use a local file: {reason}")
+            return usage(f"cannot use `{exc.filename}`: {reason}")
         if self.flags.debug:
             click.echo(scrub("".join(traceback.format_exception(exc))), err=True)
         return HipcError("internal", f"unexpected failure: {type(exc).__name__}")
@@ -269,7 +283,7 @@ class Run:
             Nothing; the write runs inside the block.
 
         Raises:
-            DriveError: Re-raised after noting whether the write may have landed.
+            BaseException: Re-raised after noting whether the write may have landed.
         """
         try:
             yield
@@ -278,6 +292,11 @@ class Run:
             if status is None or status < _HTTP_ERROR or status >= _SERVER_ERROR:
                 # No answer, a 5xx, or a 2xx this SDK could not read: it may have landed.
                 self.uncertain = self.uncertain or not isinstance(exc, errors.DecryptError)
+            raise
+        except BaseException:
+            # Ctrl-C, a local read error, a bug: part of the body may already be on the
+            # wire, so nothing here can promise the write did not land.
+            self.uncertain = True
             raise
         self.written += 1
 
