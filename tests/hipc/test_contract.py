@@ -473,3 +473,38 @@ def test_schema_marks_the_guarded_leaves(env: dict[str, str | None]) -> None:
     assert ("key", "create") not in by_path
     assert all(c["path"][0] != "__hipc" for c in doc["commands"])
     assert {e["code"] for e in doc["errors"]} == set(failure.EXIT_CODES)
+
+
+@respx.mock
+@pytest.mark.usefixtures("enrolled")
+def test_debug_prints_request_and_status_lines_without_the_token(
+    env: dict[str, str | None],
+) -> None:
+    respx.get(f"{BASE}/search_files/{SS58}").mock(
+        return_value=httpx.Response(
+            400, json={"Error": {"error": "bad", "message": f"token {TOKEN} bad"}}
+        )
+    )
+    result = invoke(["files", "search", "report", "--debug"], env)
+    lines = result.stderr.strip().splitlines()
+    assert (
+        lines[0]
+        == f"debug: GET {BASE}/search_files/{SS58}?q=<redacted>&offset=<redacted>&limit=<redacted>"
+    )
+    assert lines[1].startswith("debug: -> 400 (")
+    assert TOKEN not in result.stderr + result.stdout
+    assert "Bearer" not in result.stderr and "report" not in lines[0]
+    # The kit drops `debug: ` lines; what is left is the one error object.
+    rest = "\n".join(line for line in lines if not line.startswith("debug: "))
+    assert json.loads(rest)["error"]["code"] == "validation"
+
+
+@respx.mock
+@pytest.mark.usefixtures("enrolled")
+def test_without_debug_there_are_no_debug_lines(env: dict[str, str | None]) -> None:
+    respx.get(f"{BASE}/browse/{SS58}/{FOLDER}").mock(
+        return_value=httpx.Response(200, json={"Success": {"files": [], "has_more": False}})
+    )
+    result = invoke(["files", "list"], env)
+    assert result.exit_code == 0
+    assert "debug:" not in result.stderr

@@ -434,6 +434,11 @@ where there is nothing to ask or to quieten.
   need `--yes` (else `confirmation_required`, exit 2, nothing sent); a person
   at a terminal is asked instead. `--dry-run` prints
   `{"dry_run": true, "plan": [...], "confirmation": ...}` and sends nothing.
+- **Debug.** `--debug` prints, in every mode, a `debug: GET https://host/path`
+  line on stderr for each request and a `debug: -> 200 (41 ms)` line for each
+  response: query values and share or invite paths show as `<redacted>`, and
+  no header, token or body is printed. An unexpected failure adds a scrubbed
+  traceback.
 - **Keys.** `key import` derives one folder key per `--drive` from the master
   phrase, for the account `--owner SS58` names (the configured `account_ss58`
   when omitted; it is not `--account`, which is `hipc`'s own flag), and writes `~/.hippius/drive/<profile>/<folder_hash>.key` (0600, in a

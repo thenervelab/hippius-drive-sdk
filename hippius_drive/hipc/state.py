@@ -147,6 +147,7 @@ class Run:
                 identity=identity,
                 server_url=self.server_url(),
                 trust_env=not self.handoff,
+                debug_log=self.debug_line if self.flags.debug else None,
             )
         except ValueError as exc:
             # The one local check the client makes here: the server must be https.
@@ -154,6 +155,14 @@ class Run:
                 f"the Drive server URL is not usable: {exc}",
                 "set HIPPIUS_SERVER_URL to an https URL, or unset it",
             ) from exc
+
+    def debug_line(self, line: str) -> None:
+        """A ``--debug`` request or status line on stderr, in every mode, scrubbed.
+
+        Args:
+            line: The line, without its ``debug:`` prefix.
+        """
+        click.echo(f"debug: {printable(scrub(line))}", err=True)
 
     def server_url(self) -> str | None:
         """The Drive server: the settings' one, or None to probe the regions.
@@ -392,7 +401,7 @@ def _plan_lines(document: dict[str, Any]) -> list[str]:
         target = step.get("path", "")
         if "to" in step:
             target = f"{step['from']} -> {step['to']}"
-        lines.append(f"would {step['action']:<10} {target}")
+        lines.append(f"would {step['action']:<10} {target}".rstrip())
     if document["confirmation"]:
         lines.append("a real run needs --yes")
     return lines

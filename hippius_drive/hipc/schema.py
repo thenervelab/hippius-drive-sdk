@@ -52,7 +52,10 @@ GLOBAL_FLAGS: tuple[dict[str, Any], ...] = (
     {"name": "--dry-run", "help": "Print the plan and send nothing"},
     {"name": "--no-input", "help": "Never prompt"},
     {"name": "--quiet", "help": "Drop text-mode notes; never an error"},
-    {"name": "--debug", "help": "Print a traceback for an unexpected failure"},
+    {
+        "name": "--debug",
+        "help": "Print each request and status line, and a traceback for an unexpected failure",
+    },
 )
 
 

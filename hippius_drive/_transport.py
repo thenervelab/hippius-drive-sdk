@@ -41,6 +41,12 @@ DEFAULT_TIMEOUT = 60.0
 MAX_ATTEMPTS = 3
 _BACKOFF_SECONDS = (0.5, 1.0, 2.0)
 _RETRYABLE_STATUSES = frozenset({502, 503, 504})
+_REDACT_URL = "hippius_drive.redact_url"
+_STARTED = "hippius_drive.started"
+_MS_PER_SECOND = 1000
+
+DebugLog = Callable[[str], None]
+"""Receives one line per request sent and per response received, for ``--debug``."""
 _MIN_RETRY_AFTER = 1
 _MAX_RETRY_AFTER = 120
 
@@ -101,6 +107,9 @@ def prepare(request: Request, token: str) -> dict[str, Any]:
         headers.update(request.headers)
 
     kwargs: dict[str, Any] = {"method": request.method, "url": request.path, "headers": headers}
+    if request.redact_url:
+        # Read by the debug hook, which must not print a share or invite token in the path.
+        kwargs["extensions"] = {_REDACT_URL: True}
     if request.params is not None:
         kwargs["params"] = request.params
     if request.json is not None:
@@ -110,6 +119,58 @@ def prepare(request: Request, token: str) -> dict[str, Any]:
     if request.files is not None:
         kwargs["files"] = request.files
     return kwargs
+
+
+def _debug_url(request: httpx.Request) -> str:
+    """The request URL as a debug line may show it: query names only, no values."""
+    url = request.url
+    origin = f"{url.scheme}://{url.netloc.decode('ascii')}"
+    if request.extensions.get(_REDACT_URL):
+        return f"{origin}/<redacted>"
+    path = url.raw_path.split(b"?", 1)[0].decode("ascii")
+    names = [f"{name}=<redacted>" for name, _ in url.params.multi_items()]
+    return origin + path + (f"?{'&'.join(names)}" if names else "")
+
+
+def _debug_request(log: DebugLog, request: httpx.Request) -> None:
+    request.extensions[_STARTED] = time.monotonic()
+    log(f"{request.method} {_debug_url(request)}")
+
+
+def _debug_response(log: DebugLog, response: httpx.Response) -> None:
+    started = response.request.extensions.get(_STARTED)
+    took = (
+        "" if started is None else f" ({round((time.monotonic() - started) * _MS_PER_SECOND)} ms)"
+    )
+    log(f"-> {response.status_code}{took}")
+
+
+def _debug_hooks(log: DebugLog | None) -> dict[str, list[Callable[..., Any]]]:
+    """The event hooks that report each request and response line to ``log``.
+
+    Only the method, the URL (query values and redacted paths hidden), the
+    status and the time to the response headers: never a header or a body.
+    """
+    if log is None:
+        return {}
+    return {
+        "request": [lambda request: _debug_request(log, request)],
+        "response": [lambda response: _debug_response(log, response)],
+    }
+
+
+def _async_debug_hooks(log: DebugLog | None) -> dict[str, list[Callable[..., Any]]]:
+    """:func:`_debug_hooks` for ``httpx.AsyncClient``, which awaits its hooks."""
+    if log is None:
+        return {}
+
+    async def on_request(request: httpx.Request) -> None:
+        _debug_request(log, request)
+
+    async def on_response(response: httpx.Response) -> None:
+        _debug_response(log, response)
+
+    return {"request": [on_request], "response": [on_response]}
 
 
 def _retry_after(response: httpx.Response) -> int | None:
@@ -177,7 +238,7 @@ class Transport:
         base_url: The server this transport talks to.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - keyword-only settings, not a wide positional API
         self,
         base_url: str,
         token: str,
@@ -185,6 +246,7 @@ class Transport:
         *,
         sleep: Callable[[float], None] = time.sleep,
         trust_env: bool = True,
+        debug_log: DebugLog | None = None,
     ) -> None:
         """Build the transport.
 
@@ -196,6 +258,9 @@ class Transport:
             trust_env: Let httpx read proxies, CA bundles and ``.netrc`` from
                 the environment. Pass False when the token must reach only
                 ``base_url`` and nothing the environment names.
+            debug_log: Called with one line per request and per response
+                (method, URL without query values, status, time); never a
+                header or a body. None, the default, logs nothing.
         """
         if not token or not token.strip():
             raise ValueError("token is required")
@@ -209,6 +274,7 @@ class Transport:
             timeout=_http_timeout(timeout, cap_write=True),
             follow_redirects=False,
             trust_env=trust_env,
+            event_hooks=_debug_hooks(debug_log),
         )
 
     def send(self, request: Request) -> httpx.Response:
@@ -301,7 +367,7 @@ class AsyncTransport:
         base_url: The server this transport talks to.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - keyword-only settings, not a wide positional API
         self,
         base_url: str,
         token: str,
@@ -309,6 +375,7 @@ class AsyncTransport:
         *,
         sleep: Callable[[float], Any] = asyncio.sleep,
         trust_env: bool = True,
+        debug_log: DebugLog | None = None,
     ) -> None:
         """Build the transport.
 
@@ -322,6 +389,9 @@ class AsyncTransport:
             trust_env: Let httpx read proxies, CA bundles and ``.netrc`` from
                 the environment. Pass False when the token must reach only
                 ``base_url`` and nothing the environment names.
+            debug_log: Called with one line per request and per response
+                (method, URL without query values, status, time); never a
+                header or a body. None, the default, logs nothing.
         """
         if not token or not token.strip():
             raise ValueError("token is required")
@@ -334,6 +404,7 @@ class AsyncTransport:
             timeout=_http_timeout(timeout, cap_write=False),
             follow_redirects=False,
             trust_env=trust_env,
+            event_hooks=_async_debug_hooks(debug_log),
         )
 
     async def send(self, request: Request) -> httpx.Response:

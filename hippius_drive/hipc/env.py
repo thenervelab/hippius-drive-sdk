@@ -62,7 +62,7 @@ class Globals:
         dry_run: Print the plan and send nothing.
         no_input: Never prompt.
         quiet: Drop text-mode notes; never an error.
-        debug: Print a traceback for an unexpected failure.
+        debug: Print each request and status line, and a traceback for an unexpected failure.
     """
 
     output: str = "auto"

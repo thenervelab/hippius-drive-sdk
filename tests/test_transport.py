@@ -1,3 +1,4 @@
+import re
 from contextlib import asynccontextmanager, contextmanager
 from typing import Any, cast
 
@@ -705,3 +706,42 @@ async def test_async_pick_region_forwards_timeout_into_each_probe(
 async def test_async_pick_region_rejects_an_empty_candidate_list() -> None:
     with pytest.raises(ValueError, match="at least one"):
         await pick_region_async([])
+
+
+@respx.mock
+def test_debug_log_shows_method_url_and_status_but_no_query_value_or_header() -> None:
+    respx.get(f"{BASE}/search_files/5G").mock(
+        return_value=httpx.Response(200, json={"Success": {"files": [], "has_more": False}})
+    )
+    lines: list[str] = []
+    t = Transport(BASE, "tok-secret", debug_log=lines.append)
+    t.send(Request("GET", "/search_files/5G", params={"q": "private words"}))
+    t.close()
+    assert lines[0] == f"GET {BASE}/search_files/5G?q=<redacted>"
+    assert re.fullmatch(r"-> 200 \(\d+ ms\)", lines[1])
+    assert "tok-secret" not in "".join(lines) and "private" not in "".join(lines)
+
+
+@respx.mock
+def test_debug_log_hides_a_path_that_holds_a_share_token() -> None:
+    respx.post(f"{BASE}/v1/shares/SHARETOKEN123/complete").mock(
+        return_value=httpx.Response(200, json={"Success": {}})
+    )
+    lines: list[str] = []
+    t = Transport(BASE, "tok", debug_log=lines.append)
+    t.send(build.complete_share("SHARETOKEN123"))
+    t.close()
+    assert lines[0] == f"POST {BASE}/<redacted>"
+    assert "SHARETOKEN123" not in "".join(lines)
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_async_debug_log_matches_the_sync_one() -> None:
+    respx.get(f"{BASE}/list_folders/5G").mock(return_value=httpx.Response(404, json={}))
+    lines: list[str] = []
+    t = AsyncTransport(BASE, "tok", debug_log=lines.append)
+    await t.send(build.list_folders("5G"))
+    await t.aclose()
+    assert lines[0] == f"GET {BASE}/list_folders/5G"
+    assert lines[1].startswith("-> 404 (")

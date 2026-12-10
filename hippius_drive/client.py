@@ -27,6 +27,7 @@ from hippius_drive._transport import (
     PROBE_TIMEOUT,
     REGIONS,
     AsyncTransport,
+    DebugLog,
     Transport,
     pick_region,
 )
@@ -655,6 +656,7 @@ class Client:
         timeout: float | httpx.Timeout = DEFAULT_TIMEOUT,
         transport: Transport | None = None,
         trust_env: bool = True,
+        debug_log: DebugLog | None = None,
     ) -> None:
         """Build the client.
 
@@ -673,6 +675,9 @@ class Client:
             trust_env: Let httpx read proxies, CA bundles and ``.netrc`` from
                 the environment (its default). False keeps the token on the
                 server named here and nowhere the environment points.
+            debug_log: Called with one line per request and per response, for
+                a ``--debug`` flag; see :class:`Transport`. Ignored when
+                ``transport`` is given.
         """
         self.identity = identity
         if transport is None:
@@ -680,7 +685,9 @@ class Client:
                 raise ValueError("token is required")
             if server_url is None:
                 server_url = pick_region(timeout=_probe_timeout(timeout), trust_env=trust_env)
-            transport = Transport(server_url, token, timeout, trust_env=trust_env)
+            transport = Transport(
+                server_url, token, timeout, trust_env=trust_env, debug_log=debug_log
+            )
         self._transport = transport
         self.folders = FolderOps(self)
         self.files = FileOps(self)
@@ -1132,6 +1139,7 @@ class AsyncClient:
         timeout: float | httpx.Timeout = DEFAULT_TIMEOUT,
         transport: AsyncTransport | None = None,
         trust_env: bool = True,
+        debug_log: DebugLog | None = None,
     ) -> None:
         """Build the client.
 
@@ -1154,6 +1162,9 @@ class AsyncClient:
             trust_env: Let httpx read proxies, CA bundles and ``.netrc`` from
                 the environment (its default). False keeps the token on the
                 server named here and nowhere the environment points.
+            debug_log: Called with one line per request and per response, for
+                a ``--debug`` flag; see :class:`Transport`. Ignored when
+                ``transport`` is given.
         """
         self.identity = identity
         self._transport = transport or AsyncTransport(
@@ -1161,6 +1172,7 @@ class AsyncClient:
             token,
             timeout,
             trust_env=trust_env,
+            debug_log=debug_log,
         )
         self.folders = AsyncFolderOps(self)
         self.files = AsyncFileOps(self)
