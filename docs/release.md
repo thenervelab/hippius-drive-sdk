@@ -66,8 +66,8 @@ To build locally:
 ```sh
 uv sync --frozen --no-default-groups --group freeze --extra login
 uv run --no-sync pyinstaller --noconfirm --clean packaging/hipc-drive.spec
-packaging/package.sh dist/hipc-drive 0.2.0 x86_64-unknown-linux-gnu release
-packaging/smoke.sh release/hipc-drive-0.2.0-x86_64-unknown-linux-gnu.tar.gz 0.2.0
+packaging/package.sh dist/hipc-drive 0.3.0 x86_64-unknown-linux-gnu release
+packaging/smoke.sh release/hipc-drive-0.3.0-x86_64-unknown-linux-gnu.tar.gz 0.3.0
 ```
 
 ## When `github-release` fails part-way
@@ -125,3 +125,34 @@ end
 
 `bin/hipc-drive` is a symlink into `libexec`, where `_internal/` sits beside the real
 executable. hipc finds the extension at `$(brew --prefix)/bin/hipc-drive`.
+
+## The conformance kit in CI
+
+hippius-cli owns hipc's extension conformance kit (`extensions/conformance/` in
+[hippius-cli](https://github.com/thenervelab/hippius-cli)); this repository runs it. The
+`conformance` job in `.github/workflows/ci.yml` checks out hippius-cli at the commit in
+`HIPPIUS_CLI_REF`, installs the package with the `login` extra, and runs
+`check.py .venv/bin/hipc-drive` on Linux and macOS. The `ci` check fails when it does.
+
+`HIPPIUS_CLI_REF` is a full commit SHA, never a branch or tag name, so a change to the kit
+reaches this repository only through a reviewed bump. To bump it:
+
+1. Pick the ref. Once a `hipc` release holds the kit, use the commit of the release tag
+   that matches `MIN_HIPC` in `hippius_drive/hipc/env.py` (the oldest `hipc` this extension
+   supports); until then, a commit of hippius-cli's `main`:
+
+   ```sh
+   gh api repos/thenervelab/hippius-cli/commits/v0.21.0 --jq .sha   # a release tag
+   gh api repos/thenervelab/hippius-cli/commits/main --jq .sha      # main
+   ```
+
+2. Run that kit locally against the entry point:
+
+   ```sh
+   git -C ../hippius-cli fetch origin && git -C ../hippius-cli checkout <sha>
+   uv sync --frozen --no-default-groups --extra login
+   python3 ../hippius-cli/extensions/conformance/check.py .venv/bin/hipc-drive
+   ```
+
+3. Replace the SHA in `HIPPIUS_CLI_REF` (and the comment beside it naming the branch or
+   tag and date) in one commit, with any fix the new kit asks for.
