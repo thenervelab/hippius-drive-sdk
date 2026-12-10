@@ -68,6 +68,13 @@ dev = [
   "coincurve==21.0.0",
   "pycryptodome==4.1.0",
 ]
+# The frozen `hipc-drive` release binary (packaging/hipc-drive.spec). Pinned with its
+# hook collection so a rebuild of a tag bundles the same modules; release.yml installs
+# only this group plus the `login` extra on the build runners.
+freeze = [
+  "pyinstaller==6.22.3",
+  "pyinstaller-hooks-contrib==2026.11",
+]
 
 [tool.hatch.version]
 path = "hippius_drive/_version.py"
