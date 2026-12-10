@@ -50,6 +50,12 @@ hiddenimports = [
     "sr25519",
     # argon2-cffi and pynacl load their compiled cffi modules through the cffi runtime.
     "_cffi_backend",
+    # coincurve ships its own copy of the cffi runtime, which its compiled
+    # _libsecp256k1 imports from C; analysis cannot see that import, and without it the
+    # binary reports the login extra as missing. packaging/smoke.sh runs `auth login`
+    # offline to catch this.
+    *collect_submodules("coincurve"),
+    "coincurve._cffi_backend",
 ]
 
 a = Analysis(

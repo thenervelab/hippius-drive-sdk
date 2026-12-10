@@ -31,6 +31,11 @@ jobs:
   verify:
     name: verify
     runs-on: ubuntu-latest
+    outputs:
+      # true for a final release tag (vX.Y.Z). A PEP 440 pre-release (v1.2.0rc1) still
+      # goes to PyPI, but builds no binaries: the Homebrew formula follows final
+      # releases only, and the tarball names assume X.Y.Z.
+      final: ${{ steps.final.outputs.final }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,6 +66,18 @@ jobs:
             echo "::error::Tag $TAG does not match package version $version." \
               "Bump the version and re-tag rather than publishing a mismatch."
             exit 1
+          fi
+
+      - name: Final release or pre-release
+        id: final
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo final=true >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$TAG is a pre-release: PyPI only, no hipc-drive binaries"
+            echo final=false >> "$GITHUB_OUTPUT"
           fi
 
       - name: Lint
@@ -102,7 +119,13 @@ jobs:
 
   publish:
     name: publish
-    needs: [verify]
+    # After the binaries, so a version whose frozen build or smoke test fails never
+    # reaches PyPI, where it could not be taken back. On a pre-release tag `binaries` is
+    # skipped, which must not skip this job too.
+    needs: [verify, binaries]
+    if: >-
+      !cancelled() && needs.verify.result == 'success' &&
+      (needs.binaries.result == 'success' || needs.binaries.result == 'skipped')
     runs-on: ubuntu-latest
     # A GitHub environment gives this a second gate: add a required reviewer in
     # repository settings and no tag can publish unattended.
@@ -133,47 +156,78 @@ jobs:
   binaries:
     name: binary (${{ matrix.target }})
     needs: [verify]
+    if: needs.verify.outputs.final == 'true'
     strategy:
       fail-fast: true
       matrix:
         include:
-          # Linux is built on the oldest supported Ubuntu image, so the bundle needs at
-          # most its glibc (2.35): the wheels the runner resolves and the libpython and
-          # libgcc_s PyInstaller copies in all come from it. glibc-floor.sh enforces it.
+          # Linux builds inside an Ubuntu 22.04 container on a current runner, so the
+          # bundle needs at most glibc 2.35 (the libgcc_s PyInstaller copies in comes from
+          # the container) while the job outlives the ubuntu-22.04 runner images. The
+          # index digest covers both architectures. CPython is uv-managed (a
+          # python-build-standalone build with a shared libpython, glibc 2.17).
+          # glibc-floor.sh enforces the 2.35 ceiling.
           - target: x86_64-unknown-linux-gnu
-            runner: ubuntu-22.04
+            runner: ubuntu-24.04
+            container: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+            python-preference: only-managed
           - target: aarch64-unknown-linux-gnu
-            runner: ubuntu-22.04-arm
-          # macos-14 and macos-13 are no longer offered; macos-15-intel is the last Intel
-          # image GitHub provides.
+            runner: ubuntu-24.04-arm
+            container: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+            python-preference: only-managed
+          # Apple silicon only. cryptography 50 and argon2-cffi-bindings 26 publish no
+          # x86_64 macOS wheel, so an Intel build would compile them from source (or,
+          # with --no-build-package below, fail). macOS uses python.org's CPython, the
+          # framework build PyInstaller is tested against.
           - target: aarch64-apple-darwin
             runner: macos-15
-          - target: x86_64-apple-darwin
-            runner: macos-15-intel
+            container: ""
+            python-preference: only-system
     runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
     timeout-minutes: 30
     steps:
+      # The bare image has no git (checkout would fall back to a tarball, with no
+      # history for package.sh's SOURCE_DATE_EPOCH), no objdump for glibc-floor.sh and no
+      # python3 for smoke.sh's JSON check.
+      - name: Container tools
+        if: runner.os == 'Linux'
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git ca-certificates binutils python3
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # python.org's CPython (a framework build on macOS), the interpreter PyInstaller is
-      # tested against, rather than a uv-managed standalone build. No cache, as in verify.
+      # The workspace belongs to the runner user, the container runs as root.
+      - name: Trust the workspace
+        if: runner.os == 'Linux'
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.os == 'macOS'
         with:
           python-version: "3.13"
 
+      # No cache, as in verify.
       - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
         with:
           enable-cache: false
 
       # Only the runtime dependencies, the `login` extra (so `auth login` works in the
       # binary) and the pinned PyInstaller: no test or lint tool ends up in the bundle.
+      # --no-build-package makes a missing wheel for the two packages whose wheel
+      # coverage is thinnest a hard error rather than a silent compile from source.
       - name: Install
         env:
-          UV_PYTHON_PREFERENCE: only-system
+          UV_PYTHON_PREFERENCE: ${{ matrix.python-preference }}
           UV_PYTHON: "3.13"
-        run: uv sync --frozen --no-default-groups --group freeze --extra login
+        run: >-
+          uv sync --frozen --no-default-groups --group freeze --extra login
+          --no-build-package cryptography --no-build-package argon2-cffi-bindings
 
       - name: Freeze
         run: uv run --no-sync pyinstaller --noconfirm --clean packaging/hipc-drive.spec
@@ -304,9 +358,26 @@ jobs:
           shasum -a 256 -c --ignore-missing SHA256SUMS
           \`\`\`
           EOF
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" release/*.tar.gz release/SHA256SUMS release/SHA256SUMS.sigstore.json
-          else
+          assets=(release/*.tar.gz release/SHA256SUMS release/SHA256SUMS.sigstore.json)
+          if ! existing=$(gh api "repos/${GH_REPO}/releases/tags/${TAG}" 2>/dev/null); then
+            # gh creates the release as a draft, uploads, then publishes it; a failure
+            # part-way leaves a draft (docs/release.md: delete it, then re-run).
             gh release create "${TAG}" --verify-tag --title "${TAG}" --notes-file notes.md \
-              release/*.tar.gz release/SHA256SUMS release/SHA256SUMS.sigstore.json
+              "${assets[@]}"
+            exit 0
           fi
+          # The release exists (created by hand, or a re-run). Upload what is missing,
+          # skip an asset whose SHA-256 already matches, never replace one that differs.
+          for f in "${assets[@]}"; do
+            name=$(basename "$f")
+            have=$(jq -r --arg n "$name" '.assets[] | select(.name == $n) | .digest // "none"' <<<"$existing")
+            want="sha256:$(sha256sum "$f" | cut -d' ' -f1)"
+            if [ -z "$have" ]; then
+              gh release upload "${TAG}" "$f"
+            elif [ "$have" = "$want" ]; then
+              echo "$name is already attached with the same digest"
+            else
+              echo "::error::$name is already attached with digest $have, not $want; delete it and re-run"
+              exit 1
+            fi
+          done

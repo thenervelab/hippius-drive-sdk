@@ -33,7 +33,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 [[ -x "$bundle/hipc-drive" && -d "$bundle/_internal" ]] ||
   die "$bundle is not a hipc-drive bundle (no hipc-drive executable or _internal/)"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "not a version: $version"
-[[ "$target" =~ ^(x86_64|aarch64)-(unknown-linux-gnu|apple-darwin)$ ]] ||
+[[ "$target" =~ ^((x86_64|aarch64)-unknown-linux-gnu|aarch64-apple-darwin)$ ]] ||
   die "not a release target: $target"
 
 if [[ -z "${SOURCE_DATE_EPOCH:-}" ]]; then

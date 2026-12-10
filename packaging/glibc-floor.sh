@@ -12,11 +12,15 @@ set -euo pipefail
 }
 bundle="$1"
 max="$2"
+command -v objdump >/dev/null || {
+  echo "glibc-floor: objdump not found (install binutils)" >&2
+  exit 1
+}
 
 floor="$(
   find "$bundle" -type f \( -name '*.so' -o -name '*.so.*' -o -name hipc-drive \) -print0 |
     xargs -0 objdump -T 2>/dev/null |
-    grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -uV | tail -n 1
+    grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -uV | tail -n 1 || true
 )"
 [[ -n "$floor" ]] || {
   echo "glibc-floor: no GLIBC symbol versions found in $bundle" >&2
