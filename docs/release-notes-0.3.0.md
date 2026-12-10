@@ -6,6 +6,12 @@ and `hipc drive key ...` work with your Hippius Drive: end-to-end encrypted on y
 machine, with JSON output and exit codes an agent or a script can rely on. It needs
 `hipc` 0.21.0 or later.
 
+> **Draft, release gate:** `hipc` 0.21.0 is not released yet. Publish this release only
+> after `hipc` 0.21.0 and its Homebrew formula are out; until then `hipc-drive` answers
+> `extension_incompatible` under any installed `hipc`, and the `hipc auth login
+> --extension drive` and `hipc drive ...` commands below do not exist. Delete this note
+> when publishing.
+
 ## Install
 
 ```sh
@@ -28,14 +34,14 @@ and keep `hipc-drive` and `_internal/` together; a symlink to `hipc-drive` on yo
 ## First run
 
 ```sh
-# 1. Give hipc a token for Drive (paste one from the Hippius console).
+# 1. Give hipc (0.21.0 or later) a token for Drive (paste one from the Hippius console).
 hipc auth login --extension drive --paste
 
 # 2. At a terminal, enroll a drive key. It asks for your master phrase, derives this
 #    drive's key, and stores only that key, never the phrase.
 hipc drive key import --drive LABEL --owner SS58
 
-# 3. Use it.
+# 3. Use it (hipc dispatches `hipc drive ...` to hipc-drive).
 hipc drive files list
 hipc drive files upload ./report.pdf work/report.pdf
 hipc drive files download work/report.pdf ./report.pdf

@@ -99,8 +99,8 @@ jobs:
           enable-cache: true
 
       - name: Install
-        # What the frozen release binary bundles: the package and its login extra.
-        run: uv sync --frozen --no-default-groups --extra login
+        # Runtime deps only, as the frozen binary.
+        run: uv sync --frozen --no-default-groups
 
       - name: Run the conformance kit
         run: python3 hippius-cli/extensions/conformance/check.py .venv/bin/hipc-drive

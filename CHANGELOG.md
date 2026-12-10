@@ -23,7 +23,8 @@ version lives in `hippius_drive/_version.py`.
     `key import` only at a terminal (never under `CI` or `AI_AGENT`).
   - Per-drive key store: `key import --drive LABEL` writes one folder key per drive to
     `~/.hippius/drive/<profile>/<folder_hash>.key` (0600 in a 0700 directory, opened with
-    `O_NOFOLLOW`, checked on the descriptor). The master phrase is never stored.
+    `O_NOFOLLOW`, checked on the descriptor). The master phrase is never stored. The
+    key store's owner, mode and symlink guards are POSIX-only; no Windows binary ships.
   - Handoff rules (`HIPC_HANDOFF=1`): the token comes only from `HIPPIUS_TOKEN` with the
     expected `HIPPIUS_TOKEN_ORIGIN`, goes only to the two Drive hosts, with proxies and
     redirects off. A foreign Drive URL is refused, and a tokenless dispatch answers `auth`
