@@ -409,7 +409,7 @@ hipc-drive files list [PREFIX] [--limit N] [--page-token T] [--all]
 hipc-drive files get PATH
 hipc-drive files search QUERY
 hipc-drive files upload LOCAL REMOTE [--recursive] [--overwrite --yes]
-hipc-drive files download REMOTE LOCAL [--recursive]
+hipc-drive files download REMOTE LOCAL [--recursive]   # replaces a local file of that name
 hipc-drive files move FROM TO
 hipc-drive files delete PATH... --yes
 hipc-drive files create PATH... --directory               # empty directories
@@ -434,19 +434,31 @@ left out. Global flags work anywhere on the line: `--output auto|text|json`,
   phrase and writes `~/.hippius/drive/<profile>/<folder_hash>.key` (0600, in a
   0700 directory; `HIPC_PROFILE`, else `default`). The phrase is not stored.
   It runs only when stdin and stderr are terminals and neither `CI` nor
-  `AI_AGENT` is set, so the phrase never reaches an agent's transcript. A key
-  file that is a symlink, another user's, or readable by others is refused.
+  `AI_AGENT` is set, so the phrase never reaches an agent's transcript
+  (`--phrase-file -` is refused for the same reason). A key file that is a
+  symlink, another user's, or readable by others is refused, and so is a
+  store directory others can read; those owner, mode and symlink checks are
+  POSIX-only (v1 ships no Windows binary). Profile names that Windows
+  reserves (`CON`, `NUL`, `COM1`, ...) or that end in `.` are refused.
+- **Downloads** replace a local file of the same name without asking, as
+  `hippius-drive get` does; pick a fresh path when that matters.
+- **After a write.** Once anything may have landed, a failure is never
+  `side_effects: none` or exit 2: a multi-file command prints what it did on
+  stdout and exits 1 `partial_failure`.
 - **Limit.** A folder key decrypts and signs for its own drive only, but the
   token can still list, delete and unregister every drive of the account until
   the server binds tokens to drives. Shares and invites need the master
   phrase and are not in this command.
 - **Handoff.** When `hipc` runs it (`HIPC_HANDOFF=1`), the token comes from
-  `HIPPIUS_TOKEN` only, and must be for `https://api.hippius.com`; it goes
+  `HIPPIUS_TOKEN` only, and `HIPPIUS_TOKEN_ORIGIN` must say
+  `https://api.hippius.com` (unset is refused, `auth`); it goes
   only to `https://eu-central-1-arion.hippius.com` or
   `https://us-east-1-arion.hippius.com` (another server in the environment or
   the config file is refused with `usage`), with no proxy or CA setting read
-  from the environment and no redirect followed. A `HIPC_CONTRACT` other than
-  1, or a `HIPC_VERSION` older than 0.21.0, is `extension_incompatible`.
+  from the environment and no redirect followed. A missing or refused token
+  asks the user to run `hipc auth login --extension drive --paste`. A
+  `HIPC_CONTRACT` other than 1, or a `HIPC_VERSION` older than 0.21.0, is
+  `extension_incompatible`; a pre-release of 0.21.0 counts as 0.21.0.
 - **Machine interface.** `hipc-drive __hipc metadata` and
   `hipc-drive __hipc schema` print JSON without the network or credentials.
   The schema is read from the parser: each command's `path`, `about`,

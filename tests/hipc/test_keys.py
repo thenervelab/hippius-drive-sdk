@@ -381,6 +381,7 @@ def test_a_store_that_cannot_be_created_is_refused(
 def test_a_store_that_cannot_be_written_is_refused(tmp_path: Path) -> None:
     root = tmp_path / "a" / "b" / "c"
     root.mkdir(parents=True, mode=0o700)
+    root.parent.chmod(0o700)
     root.chmod(0o500)
     try:
         with pytest.raises(HipcError, match="cannot write"):

@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TextIO
 
-from hippius_drive.hipc.failure import HipcError, usage
+from hippius_drive.hipc.failure import LOGIN_HINT, HipcError, usage
 
 CONTRACT = 1
 """The extension contract this program speaks."""
@@ -41,7 +41,10 @@ _SWITCHES = {
     "--quiet": "quiet",
     "--debug": "debug",
 }
-_SEMVER = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$")
+_SEMVER = re.compile(
+    r"v?([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})(?:-[0-9A-Za-z.-]{1,64})?(?:\+[0-9A-Za-z.-]{1,64})?"
+)
+_MAX_CONTRACT_DIGITS = 6
 
 
 @dataclass
@@ -153,17 +156,19 @@ def check_contract(environ: Mapping[str, str]) -> None:
     Raises:
         HipcError: ``extension_incompatible``, or ``usage`` for a malformed variable.
     """
-    contract = environ.get("HIPC_CONTRACT")
+    contract = environ.get("HIPC_CONTRACT", "").strip()
     if contract:
-        if not contract.strip().isdigit():
-            raise usage("HIPC_CONTRACT is not a number", "unset HIPC_CONTRACT")
+        if not (
+            contract.isascii() and contract.isdigit() and len(contract) <= _MAX_CONTRACT_DIGITS
+        ):
+            raise usage("HIPC_CONTRACT is not a contract number", "unset HIPC_CONTRACT")
         if int(contract) != CONTRACT:
             newer = int(contract) > CONTRACT
             raise _incompatible(
                 f"hipc speaks extension contract {int(contract)}; hipc-drive speaks {CONTRACT}",
                 FORMULA if newer else HIPC_FORMULA,
             )
-    version = environ.get("HIPC_VERSION")
+    version = environ.get("HIPC_VERSION", "").strip()
     if version:
         given = _semver(version)
         if given is None:
@@ -188,16 +193,20 @@ def _incompatible(message: str, formula: str) -> HipcError:
     )
 
 
-def _semver(text: str) -> tuple[int, int, int, int] | None:
-    """``(major, minor, patch, 0 for a pre-release else 1)``: a pre-release sorts first."""
-    match = _SEMVER.match(text.strip())
+def _semver(text: str) -> tuple[int, int, int] | None:
+    """The release triple. A pre-release or build of a release counts as that release.
+
+    So a development ``hipc`` 0.21.0-rc.1 may dispatch to an extension that needs 0.21.0;
+    a 0.20.x of any kind may not.
+    """
+    match = _SEMVER.fullmatch(text.strip())
     if match is None:
         return None
-    major, minor, patch, pre = match.groups()
-    return int(major), int(minor), int(patch), 0 if pre else 1
+    major, minor, patch = match.groups()
+    return int(major), int(minor), int(patch)
 
 
-def _required(text: str) -> tuple[int, int, int, int]:
+def _required(text: str) -> tuple[int, int, int]:
     parsed = _semver(text)
     if parsed is None:  # pragma: no cover - MIN_HIPC is a constant a test parses
         raise ValueError(text)
@@ -245,16 +254,16 @@ def handoff_token(environ: Mapping[str, str]) -> str:
     Raises:
         HipcError: ``auth`` for a missing token or one for another origin (TENETS.md section 8).
     """
-    origin = environ.get("HIPPIUS_TOKEN_ORIGIN", TOKEN_ORIGIN).strip().rstrip("/")
+    origin = environ.get("HIPPIUS_TOKEN_ORIGIN", "").strip().rstrip("/")
     if origin != TOKEN_ORIGIN:
+        # Unset fails closed too: only hipc's word that the token is production's lets it out.
+        said = "named no origin for it" if not origin else "said it is for another origin"
         raise HipcError(
             "auth",
-            f"hipc handed over a token for another origin; Drive takes tokens for {TOKEN_ORIGIN}",
-            hint=f"run `hipc auth login` against {TOKEN_ORIGIN}",
+            f"hipc handed over a token and {said}; Drive takes tokens for {TOKEN_ORIGIN}",
+            hint=LOGIN_HINT,
         )
     token = environ.get("HIPPIUS_TOKEN", "").strip()
     if not token:
-        raise HipcError(
-            "auth", "hipc handed over no token", hint="run `hipc auth login`, then run this again"
-        )
+        raise HipcError("auth", "hipc handed over no token", hint=LOGIN_HINT)
     return token

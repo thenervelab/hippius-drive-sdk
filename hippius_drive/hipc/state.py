@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sys
+import traceback
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -20,9 +21,10 @@ import click
 from hippius_drive import _config, errors
 from hippius_drive._config import Config
 from hippius_drive.client import Client
+from hippius_drive.crypto import hashes
 from hippius_drive.hipc import env as hipc_env
 from hippius_drive.hipc import keystore
-from hippius_drive.hipc.failure import HipcError, register_secret, usage
+from hippius_drive.hipc.failure import HipcError, from_drive_error, register_secret, scrub, usage
 from hippius_drive.identity import Identity
 
 TextLines = Callable[[Any], list[str]]
@@ -43,6 +45,7 @@ class Run:
         environ: The environment the run started with.
         written: Writes the server accepted so far.
         uncertain: A write failed after it was sent, so it may have landed.
+        prompting: A prompt is open, so an end of input or Ctrl-C answers it.
     """
 
     flags: hipc_env.Globals
@@ -50,6 +53,7 @@ class Run:
     environ: Mapping[str, str]
     written: int = 0
     uncertain: bool = False
+    prompting: bool = False
     _config: Config | None = field(default=None, repr=False)
 
     @property
@@ -139,12 +143,19 @@ class Run:
         identity = Identity.from_folder_mnemonic(
             key.folder_mnemonic, key.label, account_ss58=key.account_ss58
         )
-        return Client(
-            token=token,
-            identity=identity,
-            server_url=self.server_url(),
-            trust_env=not self.handoff,
-        )
+        try:
+            return Client(
+                token=token,
+                identity=identity,
+                server_url=self.server_url(),
+                trust_env=not self.handoff,
+            )
+        except ValueError as exc:
+            # The one local check the client makes here: the server must be https.
+            raise usage(
+                f"the Drive server URL is not usable: {exc}",
+                "set HIPPIUS_SERVER_URL to an https URL, or unset it",
+            ) from exc
 
     def server_url(self) -> str | None:
         """The Drive server: the settings' one, or None to probe the regions.
@@ -172,15 +183,83 @@ class Run:
                 f"this would {action}, and `--yes` was not passed",
                 hint="pass `--yes` to confirm",
             )
-        answer = click.prompt(
-            f"this will {action}; continue? [y/N]", default="", show_default=False, err=True
-        )
+        answer = self.ask(f"this will {action}; continue? [y/N]", default="", show_default=False)
         if str(answer).strip().lower() not in ("y", "yes"):
             raise HipcError(
                 "confirmation_required",
                 f"the prompt to {action} was not answered yes",
                 hint="pass `--yes` to confirm",
             )
+
+    def ask(self, text: str, **kwargs: Any) -> str:
+        """Prompt on stderr, noting that a prompt is open while it waits.
+
+        Args:
+            text: The question.
+            **kwargs: Passed to ``click.prompt``.
+
+        Returns:
+            The answer.
+        """
+        self.prompting = True
+        try:
+            return str(click.prompt(text, err=True, **kwargs))
+        finally:
+            self.prompting = False
+
+    def error_for(self, exc: BaseException) -> HipcError:
+        """The error object for any failure, honest about what may already have been written.
+
+        Once a write may have landed, no failure says ``side_effects: none`` or exits 2:
+        exit 2 promises nothing was sent (TENETS.md section 4).
+
+        Args:
+            exc: The failure.
+
+        Returns:
+            The error to print.
+        """
+        error = self.cause_of(exc)
+        if isinstance(exc, HipcError) or not self.wrote:
+            return error
+        error.side_effects = "partial"
+        error.retryable = False
+        if error.exit_code == 1:
+            return error
+        return HipcError(
+            "partial_failure",
+            f"the command stopped after a write: {error.message}",
+            hint="a write may have landed; check before running the command again",
+            side_effects="partial",
+            details={"cause": error.document()["error"]},
+        )
+
+    def cause_of(self, exc: BaseException) -> HipcError:  # noqa: PLR0911 - one arm per kind
+        """Classify a failure as the error object, before any partial-write rewrite.
+
+        Args:
+            exc: The failure.
+
+        Returns:
+            The error.
+        """
+        if isinstance(exc, HipcError):
+            return exc
+        if isinstance(exc, errors.DriveError):
+            return from_drive_error(exc, wrote=self.wrote, handoff=self.handoff)
+        if isinstance(exc, click.UsageError):
+            return _usage_error(exc)
+        if isinstance(exc, (click.Abort, KeyboardInterrupt, EOFError)):
+            if self.prompting:
+                return usage("the prompt was not answered", "pass the value as a flag instead")
+            return HipcError("internal", "the command was interrupted")
+        if isinstance(exc, click.ClickException):
+            return usage(exc.format_message())
+        if isinstance(exc, OSError):
+            return usage(f"cannot use `{exc.filename}`: {exc.strerror}")
+        if self.flags.debug:
+            click.echo(scrub("".join(traceback.format_exception(exc))), err=True)
+        return HipcError("internal", f"unexpected failure: {type(exc).__name__}")
 
     @contextmanager
     def write(self) -> Iterator[None]:
@@ -233,6 +312,40 @@ class Run:
         """
         if not self.json and not self.flags.quiet:
             click.echo(f"note: {printable(line)}", err=True)
+
+
+def drive_path(value: str) -> str:
+    """``value`` as the drive stores a path, or a ``usage`` error naming why not.
+
+    Args:
+        value: A path in the drive.
+
+    Returns:
+        The normalised path.
+
+    Raises:
+        HipcError: ``usage`` for a path the drive cannot hold.
+    """
+    try:
+        return hashes.validate_stored_path(value)
+    except ValueError as exc:
+        raise usage(f"`{value}` is not a path in the drive: {exc}", "give a relative path") from exc
+
+
+def _usage_error(exc: click.UsageError) -> HipcError:
+    """Click's argv errors, in this program's words where click's are about click."""
+    where = exc.ctx.command_path if exc.ctx is not None else "hipc-drive"
+    hint = f"run `{where} --help`"
+    if isinstance(exc, click.exceptions.NoArgsIsHelpError):
+        return usage(f"`{where}` needs a command", hint)
+    if isinstance(exc, click.MissingParameter) and exc.param is not None:
+        param = exc.param
+        if isinstance(param, click.Option):
+            named = " or ".join(f"`{opt}`" for opt in param.opts)
+        else:
+            named = f"`{param.human_readable_name}`"
+        return usage(f"`{where}` needs {named}", hint)
+    return usage(exc.format_message(), hint)
 
 
 def printable(value: str) -> str:

@@ -268,7 +268,11 @@ def test_a_token_from_the_config_file_is_used_standalone(
         ({"HIPC_CONTRACT": "2"}, "extension_incompatible", "hipc-drive"),
         ({"HIPC_CONTRACT": "0"}, "extension_incompatible", "tap/hipc`"),
         ({"HIPC_VERSION": "0.20.9"}, "extension_incompatible", "tap/hipc`"),
-        ({"HIPC_VERSION": "0.21.0-rc.1"}, "extension_incompatible", "tap/hipc`"),
+        ({"HIPC_VERSION": "0.20.9-rc.1"}, "extension_incompatible", "tap/hipc`"),
+        ({"HIPC_CONTRACT": "\u0661"}, "usage", None),
+        ({"HIPC_CONTRACT": "1" * 7}, "usage", None),
+        ({"HIPC_VERSION": "0.\u0662\u0661.0"}, "usage", None),
+        ({"HIPC_VERSION": "0.21.1234567"}, "usage", None),
         ({"HIPC_CONTRACT": "one"}, "usage", None),
         ({"HIPC_VERSION": "latest"}, "usage", None),
     ],
@@ -286,7 +290,9 @@ def test_an_incompatible_hipc_is_refused(
         assert error["hint"].endswith(f"{formula}") or formula in error["hint"]
 
 
-@pytest.mark.parametrize("version", ["0.21.0", "0.21.1", "1.0.0", "v0.22.0+build.5"])
+@pytest.mark.parametrize(
+    "version", ["0.21.0", "0.21.0-rc.1", "0.21.0-dev", "0.21.1", "1.0.0", "v0.22.0+build.5"]
+)
 def test_a_compatible_hipc_goes_on(env: dict[str, str | None], version: str) -> None:
     env.update({"HIPC_CONTRACT": "1", "HIPC_VERSION": version})
     assert invoke(["key", "list"], env).exit_code == 0

@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-import traceback
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, NoReturn
@@ -27,13 +26,11 @@ from hippius_drive.hipc import env as hipc_env
 from hippius_drive.hipc import keystore, schema, trees
 from hippius_drive.hipc.failure import (
     HipcError,
-    from_drive_error,
     register_secret,
-    scrub,
     usage,
 )
 from hippius_drive.hipc.schema import Leaf
-from hippius_drive.hipc.state import Run
+from hippius_drive.hipc.state import Run, drive_path
 from hippius_drive.models import (
     MAX_BATCH_DELETE,
     MAX_FOLDER_ENTRIES_BATCH,
@@ -103,29 +100,7 @@ class Entry(click.Group):
             )
             return outcome if isinstance(outcome, int) else 0
         except Exception as exc:
-            return _report(run, _as_error(run, exc))
-
-
-def _as_error(run: Run, exc: Exception) -> HipcError:  # noqa: PLR0911 - one arm per kind
-    if isinstance(exc, HipcError):
-        return exc
-    if isinstance(exc, errors.DriveError):
-        return from_drive_error(exc, wrote=run.wrote)
-    if isinstance(exc, click.UsageError):
-        where = exc.ctx.command_path if exc.ctx is not None else BINARY
-        message = exc.format_message() if exc.message else "a command is missing"
-        return usage(message, f"run `{where} --help`")
-    if isinstance(exc, click.Abort):
-        return usage("the prompt was not answered", "pass the value as a flag or a variable")
-    if isinstance(exc, click.ClickException):
-        return usage(exc.format_message())
-    if isinstance(exc, ValueError):
-        return usage(str(exc))
-    if isinstance(exc, OSError):
-        return usage(f"cannot use `{exc.filename}`: {exc.strerror}")
-    if run.flags.debug:
-        click.echo(scrub("".join(traceback.format_exception(exc))), err=True)
-    return HipcError("internal", f"unexpected failure: {type(exc).__name__}")
+            return _report(run, run.error_for(exc))
 
 
 def _report(run: Run, error: HipcError) -> int:
@@ -259,7 +234,7 @@ def files_list(
 @click.pass_obj
 def files_get(run: Run, path: str, drive: str | None) -> None:
     """One file's metadata."""
-    path = hashes.validate_stored_path(path)
+    path = drive_path(path)
     if run.flags.dry_run:
         run.plan([{"action": "get", "path": path}])
         return
@@ -334,7 +309,7 @@ def files_upload(
         return
     if local.is_dir():
         raise usage(f"`{local}` is a directory", "pass `--recursive` to upload it")
-    remote = hashes.validate_stored_path(remote)
+    remote = drive_path(remote)
     size = local.stat().st_size
     if run.flags.dry_run:
         step = {"action": "upload", "path": remote, "bytes": size, "overwrite": overwrite}
@@ -442,8 +417,8 @@ def files_download(run: Run, remote: str, local: Path, recursive: bool, drive: s
 @click.pass_obj
 def files_move(run: Run, from_path: str, to_path: str, drive: str | None) -> None:
     """Move or rename a file without uploading it again."""
-    source = hashes.validate_stored_path(from_path)
-    target = hashes.validate_stored_path(to_path)
+    source = drive_path(from_path)
+    target = drive_path(to_path)
     if run.flags.dry_run:
         run.plan([{"action": "move", "from": source, "to": target}])
         return
@@ -554,9 +529,9 @@ def _delete_many(run: Run, client: Client, targets: dict[str, str]) -> dict[str,
                 }
                 for f in result.errors
             ]
-    except errors.DriveError as exc:
-        if run.written:
-            raise trees.partial(run, report, from_drive_error(exc, wrote=True), "partial") from exc
+    except (Exception, KeyboardInterrupt) as exc:
+        if run.wrote:
+            raise trees.partial(run, report, run.cause_of(exc), _delete_lines) from exc
         raise
     if report["failed"]:
         raise _delete_failure(run, report)
@@ -572,7 +547,7 @@ def _delete_failure(run: Run, report: dict[str, Any]) -> HipcError:
         details={"failed": report["failed"]},
     )
     if report["deleted"]:
-        return trees.partial(run, report, cause, "partial")
+        return trees.partial(run, report, cause, _delete_lines)
     return cause
 
 
@@ -591,15 +566,27 @@ def files_create(run: Run, paths: tuple[str, ...], directory: bool, drive: str |
     """Create empty directories, so they list before a file is in them."""
     if not directory:
         raise usage("`files create` makes directories only", "pass `--directory`")
-    clean = [hashes.validate_stored_path(path.removesuffix("/")) for path in paths]
+    clean = [drive_path(path.removesuffix("/")) for path in paths]
     if run.flags.dry_run:
         run.plan([{"action": "create_dir", "path": path} for path in clean])
         return
+    report: dict[str, Any] = {"created": []}
     with run.client(drive) as client:
-        for start in range(0, len(clean), MAX_FOLDER_ENTRIES_BATCH):
-            with run.write():
-                client.folders.make_dirs(clean[start : start + MAX_FOLDER_ENTRIES_BATCH])
-    run.emit({"created": clean}, lambda doc: [f"created  {path}/" for path in doc["created"]])
+        try:
+            for start in range(0, len(clean), MAX_FOLDER_ENTRIES_BATCH):
+                batch = clean[start : start + MAX_FOLDER_ENTRIES_BATCH]
+                with run.write():
+                    client.folders.make_dirs(batch)
+                report["created"].extend(batch)
+        except (Exception, KeyboardInterrupt) as exc:
+            if run.wrote:
+                raise trees.partial(run, report, run.cause_of(exc), _created_lines) from exc
+            raise
+    run.emit(report, _created_lines)
+
+
+def _created_lines(report: dict[str, Any]) -> list[str]:
+    return [f"created  {path}/" for path in report["created"]]
 
 
 # --- key --------------------------------------------------------------------------------
@@ -648,12 +635,17 @@ def key_import(
             [{"action": "import_key", "path": str(keystore.key_path(root, x))} for x in labels]
         )
         return
+    if phrase_file is not None and str(phrase_file) == "-":
+        raise usage(
+            "`--phrase-file -` would read the phrase from stdin",
+            "pass a file, or leave `--phrase-file` out to be asked at the terminal",
+        )
     if phrase_file is None and run.json:
         raise usage(
             "JSON output never prompts, so `key import` cannot ask for the phrase",
             "pass `--phrase-file FILE`, or `--output text` to be asked",
         )
-    phrase = _read_phrase(phrase_file)
+    phrase = _read_phrase(run, phrase_file)
     rows = []
     for label in labels:
         folder = kdf.derive_folder_mnemonic(phrase, label)
@@ -675,11 +667,14 @@ def _configured_account(run: Run) -> str:
     return account
 
 
-def _read_phrase(phrase_file: Path | None) -> str:
+def _read_phrase(run: Run, phrase_file: Path | None) -> str:
     if phrase_file is None:
-        phrase = str(click.prompt("Master phrase", hide_input=True, err=True)).strip()
+        raw = run.ask("Master phrase", hide_input=True)
     else:
-        phrase = legacy._read_secret(phrase_file)
+        raw = legacy._read_secret(phrase_file)
+    # Both spellings, so a message that echoes either is scrubbed.
+    register_secret(raw)
+    phrase = " ".join(raw.split())
     register_secret(phrase)
     try:
         kdf.derive_folder_mnemonic(phrase, "")
@@ -687,7 +682,7 @@ def _read_phrase(phrase_file: Path | None) -> str:
         raise usage(
             "that is not a valid recovery phrase", "check the words and their order"
         ) from exc
-    return " ".join(phrase.split())
+    return phrase
 
 
 def _require_terminal(run: Run) -> None:
@@ -816,14 +811,14 @@ def metadata() -> dict[str, Any]:
 
 def _directory(prefix: str) -> str:
     prefix = prefix.strip().strip("/") if prefix.strip() != "/" else ""
-    return hashes.validate_stored_path(prefix) if prefix else ""
+    return drive_path(prefix) if prefix else ""
 
 
 def _file_id(target: str) -> str:
     """A 64-character hex id as given, or the id of a path; checked, no network."""
     if len(target) == legacy.FILE_ID_HEX_LEN and all(c in "0123456789abcdefABCDEF" for c in target):
         return target.lower()
-    return hashes.path_hash(hashes.validate_stored_path(target)).hex()
+    return hashes.path_hash(drive_path(target)).hex()
 
 
 def _start(page_token: str | None, follow_all: bool) -> int:

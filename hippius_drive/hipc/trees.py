@@ -12,14 +12,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import click
-
 from hippius_drive import cli as legacy
 from hippius_drive import errors
 from hippius_drive.client import Client
 from hippius_drive.crypto import hashes
-from hippius_drive.hipc.failure import HipcError, from_drive_error, usage
-from hippius_drive.hipc.state import Run
+from hippius_drive.hipc.failure import HipcError, usage
+from hippius_drive.hipc.state import Run, TextLines, drive_path
 from hippius_drive.models import MAX_FOLDER_ENTRIES_BATCH, RemoteFileEntry
 
 _SHOWN_EXISTING = 100
@@ -41,7 +39,7 @@ def upload(run: Run, local: Path, remote: str, *, overwrite: bool, drive: str | 
     """
     if not local.is_dir():
         raise usage(f"`{local}` is a file", "drop `--recursive` to upload one file")
-    prefix = legacy._tree_prefix(remote)
+    prefix = _prefix(remote)
     tree = legacy._walk_tree(local, prefix)
     for path, _ in tree.skipped:
         run.note(f"skipped {path} (not a regular file or directory)")
@@ -54,8 +52,14 @@ def upload(run: Run, local: Path, remote: str, *, overwrite: bool, drive: str | 
     report = _send_tree(run, tree, (prefix, overwrite), drive)
     if report["refused"]:
         cause = HipcError("conflict", f"{len(report['refused'])} files changed while uploading")
-        raise partial(run, report, cause, "partial")
+        raise partial(run, report, cause, upload_lines)
     run.emit(report, upload_lines)
+
+
+def _prefix(remote: str) -> str:
+    """The remote directory a tree goes under, without a trailing slash; "" is the root."""
+    remote = remote.removesuffix("/")
+    return drive_path(remote) if remote else ""
 
 
 def _send_tree(run: Run, tree: Any, where: tuple[str, bool], drive: str | None) -> dict[str, Any]:
@@ -82,9 +86,10 @@ def _send_tree(run: Run, tree: Any, where: tuple[str, bool], drive: str | None) 
             for path, target, current in plan:
                 _upload_one(run, client, (path, target), current, report)
             _make_dirs(run, client, tree.empty_dirs, report)
-        except errors.DriveError as exc:
-            if run.written:
-                raise partial(run, report, from_drive_error(exc, wrote=True), "partial") from exc
+        except (Exception, KeyboardInterrupt) as exc:
+            # A chmod-0 file, a full disk, Ctrl-C: once anything landed, keep the report.
+            if run.wrote:
+                raise partial(run, report, run.cause_of(exc), upload_lines) from exc
             raise
     return report
 
@@ -153,7 +158,7 @@ def download(run: Run, remote: str, dest: Path, drive: str | None) -> None:
         dest: The local directory.
         drive: The ``--drive`` value.
     """
-    prefix = legacy._tree_prefix(remote)
+    prefix = _prefix(remote)
     if dest.exists() and not dest.is_dir():
         raise usage(f"`{dest}` is a file", "give a directory to download into")
     if run.flags.dry_run:
@@ -170,13 +175,13 @@ def download(run: Run, remote: str, dest: Path, drive: str | None) -> None:
         }
         try:
             _download_all(client, listed, refused, (prefix, dest.resolve()), report)
-        except (errors.DriveError, OSError, click.ClickException) as exc:
+        except (Exception, KeyboardInterrupt) as exc:
             if report["downloaded"]:
-                raise partial(run, report, _cause(exc), "none") from exc
+                raise partial(run, report, run.cause_of(exc), download_lines) from exc
             raise
     if report["refused"]:
         cause = HipcError("usage", f"{len(refused)} files cannot be written on this disk")
-        raise partial(run, report, cause, "none")
+        raise partial(run, report, cause, download_lines)
     run.emit(report, download_lines)
 
 
@@ -198,32 +203,27 @@ def _download_all(
         )
 
 
-def _cause(exc: Exception) -> HipcError:
-    if isinstance(exc, errors.DriveError):
-        return from_drive_error(exc, wrote=False)
-    if isinstance(exc, click.ClickException):
-        return usage(exc.format_message())
-    return usage(f"cannot write a downloaded file: {getattr(exc, 'strerror', exc)}")
-
-
-def partial(run: Run, report: dict[str, Any], cause: HipcError, side_effects: str) -> HipcError:
+def partial(run: Run, report: dict[str, Any], cause: HipcError, lines: TextLines) -> HipcError:
     """Print what was done, and return the ``partial_failure`` that says what was not.
+
+    ``side_effects`` is ``partial`` when a write may have landed in this run, and
+    ``none`` otherwise (a download, or an upload whose every file was refused).
 
     Args:
         run: The run.
         report: What was done; printed on stdout so it is not lost.
         cause: Why it stopped or what was left alone.
-        side_effects: ``partial`` when the server changed, ``none`` for a download.
+        lines: The report's text-mode renderer.
 
     Returns:
         The error to raise.
     """
-    run.emit(report, upload_lines if "uploaded" in report else download_lines)
+    run.emit(report, lines)
     return HipcError(
         "partial_failure",
         f"part of the command failed: {cause.message}",
         hint="stdout holds what was done; check it before running the command again",
-        side_effects=side_effects,
+        side_effects="partial" if run.wrote else "none",
         details={"cause": cause.document()["error"]},
     )
 

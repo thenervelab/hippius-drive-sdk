@@ -71,7 +71,7 @@ dev = [
 ]
 # The frozen `hipc-drive` release binary (packaging/hipc-drive.spec). Pinned with its
 # hook collection so a rebuild of a tag bundles the same modules; release.yml installs
-# only this group plus the `login` extra on the build runners.
+# only this group (no extra) on the build runners.
 freeze = [
   "pyinstaller==6.22.3",
   "pyinstaller-hooks-contrib==2026.11",

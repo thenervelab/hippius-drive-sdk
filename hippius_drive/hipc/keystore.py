@@ -7,6 +7,10 @@ the directory. The store is guarded as ``hipc`` guards its config file
 (TENETS.md section 8): directories 0700, files 0600, opened without following
 a symlink, and checked on the open descriptor for owner, mode, type and size.
 
+The owner, mode and symlink guards are POSIX-only: on Windows the store relies
+on the profile directory's ACLs, and v1 ships no Windows binary. The name
+checks (hashed file names, profile names) hold everywhere.
+
 Holding a folder key lets this program decrypt and sign for that drive only.
 The bearer token still reaches every drive of the account until the server
 binds tokens to drives.
@@ -39,6 +43,9 @@ _FOLDER_HASH = re.compile(r"[0-9a-f]{16}")
 _SS58 = re.compile(r"[1-9A-HJ-NP-Za-km-z]{46,48}")
 _FIELDS = ("label", "folder_hash", "account_ss58", "folder_mnemonic")
 _POSIX = os.name == "posix"
+_WINDOWS_RESERVED = frozenset(
+    ["CON", "PRN", "AUX", "NUL"] + [f"{port}{n}" for port in ("COM", "LPT") for n in "123456789"]
+)
 
 
 @dataclass(frozen=True)
@@ -87,7 +94,10 @@ def profile(environ: Mapping[str, str]) -> str:
         HipcError: ``usage`` for a name that could leave the store directory.
     """
     name = environ.get("HIPC_PROFILE", "").strip() or DEFAULT_PROFILE
-    if not _PROFILE.fullmatch(name) or set(name) == {"."}:
+    # A Windows device name (CON, NUL, COM1, with any extension) or a trailing dot opens
+    # something other than a directory of that name there.
+    reserved = name.split(".", 1)[0].upper() in _WINDOWS_RESERVED or name.endswith(".")
+    if not _PROFILE.fullmatch(name) or reserved:
         raise usage(
             "HIPC_PROFILE holds characters a profile name cannot",
             "use letters, digits, `.`, `_` and `-`",
@@ -304,12 +314,17 @@ def _ensure_directory(root: Path) -> None:
 
 
 def _check_tree(root: Path) -> None:
-    """Check the store directory and the one holding it: either could be swapped."""
-    _check_directory(root.parent)
-    _check_directory(root)
+    """Check ``~/.hippius``, ``drive/`` and the profile directory: any could be swapped.
+
+    ``~/.hippius`` is ``hipc``'s directory, held to its rule (nobody else may write in
+    it); ``drive/`` and the profile directory hold keys, so nobody else may even read.
+    """
+    _check_directory(root.parent.parent, private=False)
+    _check_directory(root.parent, private=True)
+    _check_directory(root, private=True)
 
 
-def _check_directory(root: Path) -> None:
+def _check_directory(root: Path, *, private: bool) -> None:
     try:
         info = os.lstat(root)
     except OSError as exc:
@@ -318,8 +333,9 @@ def _check_directory(root: Path) -> None:
         raise usage(f"{root} is not a directory", f"replace {root} with a directory")
     if _POSIX and info.st_uid != os.geteuid():
         raise usage(f"{root} belongs to another user", f"remove {root}")
-    if _POSIX and info.st_mode & 0o022:
-        raise usage(f"others can write in {root}", f"run `chmod 700 {root}`")
+    if _POSIX and info.st_mode & (0o077 if private else 0o022):
+        said = "read or enter" if private else "write in"
+        raise usage(f"others can {said} {root}", f"run `chmod 700 {root}`")
 
 
 def _check_file(path: Path, info: os.stat_result) -> None:

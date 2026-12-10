@@ -163,11 +163,16 @@ def usage(message: str, hint: str | None = None) -> HipcError:
     return HipcError("usage", message, hint=hint)
 
 
-def from_drive_error(exc: errors.DriveError, *, wrote: bool) -> HipcError:
+LOGIN_HINT = "ask the user to run `hipc auth login --extension drive --paste`"
+"""The fix for a missing or refused token when ``hipc`` handed it over: the user's call."""
+
+
+def from_drive_error(exc: errors.DriveError, *, wrote: bool, handoff: bool = False) -> HipcError:
     """Map an SDK exception to the error object.
 
     Args:
         exc: The SDK failure.
+        handoff: Whether ``hipc`` handed the token over, which changes how it is fixed.
         wrote: Whether a write may have landed in this run: an earlier one
             succeeded, or this one failed after it was sent (a timeout, a 5xx,
             an unreadable 2xx). Then ``side_effects`` is ``partial`` and the
@@ -176,7 +181,7 @@ def from_drive_error(exc: errors.DriveError, *, wrote: bool) -> HipcError:
     Returns:
         The error.
     """
-    code, hint = _code_and_hint(exc)
+    code, hint = _code_and_hint(exc, handoff)
     partial = wrote
     retry_after = exc.retry_after if isinstance(exc, errors.RateLimited) else None
     return HipcError(
@@ -191,15 +196,19 @@ def from_drive_error(exc: errors.DriveError, *, wrote: bool) -> HipcError:
     )
 
 
-def _code_and_hint(exc: errors.DriveError) -> tuple[str, str | None]:  # noqa: PLR0911 - a table
+def _code_and_hint(  # noqa: PLR0911 - a table
+    exc: errors.DriveError, handoff: bool
+) -> tuple[str, str | None]:
     if isinstance(exc, errors.Unauthorized):
-        return "auth", "the token was refused: run `hipc auth login`, or set HIPPIUS_TOKEN"
+        if handoff:
+            return "auth", LOGIN_HINT
+        return "auth", "the token was refused: set HIPPIUS_TOKEN to a current token"
     if isinstance(exc, errors.PaidPlanRequired):
         return "permission", "this needs a paid Drive plan: upgrade in the console"
     if isinstance(exc, errors.Forbidden):
         return "permission", (
-            "the token and HIPPIUS_ACCOUNT_SS58 must belong to the same account; "
-            "run `hipc-drive key status` to see the account in use"
+            "the token must belong to the account the drive's key file names; "
+            "run `hipc-drive key status` to see that account"
         )
     if isinstance(exc, errors.NotFound):
         return "not_found", None
