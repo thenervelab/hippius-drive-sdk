@@ -1,0 +1,127 @@
+# Release artifacts
+
+A `v*` tag runs `.github/workflows/release.yml`, which publishes two things:
+
+1. **PyPI** (`verify`, `publish`): the sdist and wheel of `hippius-drive`. `publish`
+   waits for `binaries`, so a version whose frozen build fails never reaches PyPI.
+2. **GitHub release** (`binaries`, `sign`, `github-release`): the frozen `hipc-drive`
+   binary, which the Homebrew formula `thenervelab/tap/hipc-drive` installs. It is the
+   `drive` extension of [hipc](https://github.com/thenervelab/hippius-cli), and it also
+   runs on its own. Only a final release tag (`vX.Y.Z`) builds binaries; a PEP 440
+   pre-release tag (`v1.2.0rc1`) publishes to PyPI alone.
+
+## Assets on the GitHub release
+
+| Asset | What it is |
+|---|---|
+| `hipc-drive-<version>-x86_64-unknown-linux-gnu.tar.gz` | Linux x86_64, glibc 2.35 or later |
+| `hipc-drive-<version>-aarch64-unknown-linux-gnu.tar.gz` | Linux arm64, glibc 2.35 or later |
+| `hipc-drive-<version>-aarch64-apple-darwin.tar.gz` | macOS, Apple silicon |
+| `SHA256SUMS` | `sha256sum` lines for the three tarballs |
+| `SHA256SUMS.sigstore.json` | cosign keyless signature bundle for `SHA256SUMS` |
+
+Target names are the Rust target triples hipc's own assets use. The Linux targets are
+`-gnu`, not hipc's `-musl`: a PyInstaller bundle carries CPython and the native wheels
+(cryptography, pynacl, argon2-cffi, blake3, pydantic-core, and the `login` extra's
+coincurve, sr25519, pycryptodome), which link glibc.
+
+There is no Intel macOS build: cryptography 50 and argon2-cffi-bindings 26 publish no
+x86_64 macOS wheel. The build installs with `--no-build-package` for both, so a target
+without their wheel fails instead of compiling them from source.
+
+Each tarball holds one directory:
+
+```text
+hipc-drive-<version>-<target>/
+  hipc-drive      # the executable
+  _internal/      # CPython, the SDK and its dependencies
+  LICENSE
+```
+
+`hipc-drive` loads `_internal/` from beside its resolved path. The two must stay
+together; a symlink to `hipc-drive` works, a copy of the executable alone does not.
+
+## How it is built
+
+`packaging/hipc-drive.spec` is a PyInstaller one-directory build (PyInstaller pinned in
+the `freeze` dependency group). One directory rather than one file, because a onefile
+binary unpacks itself to a temporary directory on every start. The spec's `ENTRY` line
+names the console entry point the binary runs; it is the only line to change when the
+entry point moves.
+
+Each target builds on its own architecture (PyInstaller does not cross-compile).
+Linux builds on `ubuntu-24.04` and `ubuntu-24.04-arm` runners inside a digest-pinned
+`ubuntu:22.04` container, with uv-managed CPython 3.13, so the bundle needs at most
+glibc 2.35; `packaging/glibc-floor.sh` fails the build if any bundled library needs
+newer. macOS builds on `macos-15` with python.org CPython 3.13.
+`packaging/package.sh` writes the tarball reproducibly (sorted members, owner 0:0, the
+commit's time). `packaging/smoke.sh` unpacks it into an empty directory and runs
+`hipc-drive --help`, an offline `auth login` against `https://127.0.0.1:9` (which
+imports every module of the `login` extra and loads certifi's CA bundle, then must fail
+with `transport_error`), and `hipc-drive __hipc metadata` once the entry point speaks
+the extension contract, all in an empty environment.
+
+To build locally:
+
+```sh
+uv sync --frozen --no-default-groups --group freeze --extra login
+uv run --no-sync pyinstaller --noconfirm --clean packaging/hipc-drive.spec
+packaging/package.sh dist/hipc-drive 0.2.0 x86_64-unknown-linux-gnu release
+packaging/smoke.sh release/hipc-drive-0.2.0-x86_64-unknown-linux-gnu.tar.gz 0.2.0
+```
+
+## When `github-release` fails part-way
+
+`gh release create` makes the release as a draft, uploads the assets, then publishes
+it. If the job fails before publishing, delete the draft release (not the tag), then
+re-run the failed jobs. Against a release that already exists, the job uploads only the
+missing assets, skips one whose SHA-256 digest already matches, and fails on one that
+differs rather than replace it: delete that asset by hand if replacing it is intended.
+
+## Verifying a download
+
+```sh
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity https://github.com/thenervelab/hippius-drive-sdk/.github/workflows/release.yml@refs/tags/vX.Y.Z \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+shasum -a 256 -c --ignore-missing SHA256SUMS
+```
+
+## How the Homebrew formula consumes them
+
+This repository does not push to the tap. hippius-cli owns formula generation, as it
+does for `hipc`: it reads this release's `SHA256SUMS`, and writes
+`Formula/hipc-drive.rb` in `thenervelab/homebrew-tap` with one `url` and `sha256` per
+target from it. The formula's shape:
+
+```ruby
+class HipcDrive < Formula
+  desc "Hippius Drive extension for hipc"
+  homepage "https://github.com/thenervelab/hippius-drive-sdk"
+  license "MIT"
+  depends_on "thenervelab/tap/hipc"
+
+  on_macos do
+    # No Intel macOS tarball: an Intel Mac gets an install-time error, not a broken binary.
+    depends_on arch: :arm64
+    on_arm do
+      url "https://github.com/thenervelab/hippius-drive-sdk/releases/download/vX.Y.Z/hipc-drive-X.Y.Z-aarch64-apple-darwin.tar.gz"
+      sha256 "<its line in SHA256SUMS>"
+    end
+  end
+  # on_linux: on_arm aarch64-unknown-linux-gnu, on_intel x86_64-unknown-linux-gnu
+
+  def install
+    # Homebrew unpacks into the tarball's single top directory.
+    libexec.install "hipc-drive", "_internal"
+    bin.install_symlink libexec/"hipc-drive"
+  end
+
+  test do
+    system bin/"hipc-drive", "--help"
+  end
+end
+```
+
+`bin/hipc-drive` is a symlink into `libexec`, where `_internal/` sits beside the real
+executable. hipc finds the extension at `$(brew --prefix)/bin/hipc-drive`.

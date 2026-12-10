@@ -15,6 +15,14 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # Who may sign SHA256SUMS: this workflow file at this release's tag, certified from the
+  # GitHub OIDC token. A user checks this followed by `@refs/tags/vX.Y.Z`, the exact tag.
+  # Written out rather than built from github.repository, so a copy of this workflow in a
+  # fork fails its own check.
+  RELEASE_WORKFLOW: https://github.com/thenervelab/hippius-drive-sdk/.github/workflows/release.yml
+  CERT_OIDC_ISSUER: https://token.actions.githubusercontent.com
+
 jobs:
   # A tag is not a review. This rebuilds and retests the tagged commit before
   # anything reaches PyPI, because a release is the one artefact that cannot be
@@ -23,6 +31,11 @@ jobs:
   verify:
     name: verify
     runs-on: ubuntu-latest
+    outputs:
+      # true for a final release tag (vX.Y.Z). A PEP 440 pre-release (v1.2.0rc1) still
+      # goes to PyPI, but builds no binaries: the Homebrew formula follows final
+      # releases only, and the tarball names assume X.Y.Z.
+      final: ${{ steps.final.outputs.final }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,6 +66,18 @@ jobs:
             echo "::error::Tag $TAG does not match package version $version." \
               "Bump the version and re-tag rather than publishing a mismatch."
             exit 1
+          fi
+
+      - name: Final release or pre-release
+        id: final
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo final=true >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$TAG is a pre-release: PyPI only, no hipc-drive binaries"
+            echo final=false >> "$GITHUB_OUTPUT"
           fi
 
       - name: Lint
@@ -94,7 +119,13 @@ jobs:
 
   publish:
     name: publish
-    needs: [verify]
+    # After the binaries, so a version whose frozen build or smoke test fails never
+    # reaches PyPI, where it could not be taken back. On a pre-release tag `binaries` is
+    # skipped, which must not skip this job too.
+    needs: [verify, binaries]
+    if: >-
+      !cancelled() && needs.verify.result == 'success' &&
+      (needs.binaries.result == 'success' || needs.binaries.result == 'skipped')
     runs-on: ubuntu-latest
     # A GitHub environment gives this a second gate: add a required reviewer in
     # repository settings and no tag can publish unattended.
@@ -117,3 +148,236 @@ jobs:
         with:
           packages-dir: dist/
           print-hash: true
+
+  # The frozen `hipc-drive` binary, one tarball per target, for the Homebrew formula
+  # hippius-cli generates (`brew install thenervelab/tap/hipc-drive`). Target names match
+  # hipc's release assets. Each is built on its own architecture: PyInstaller does not
+  # cross-compile. See docs/release.md.
+  binaries:
+    name: binary (${{ matrix.target }})
+    needs: [verify]
+    if: needs.verify.outputs.final == 'true'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # Linux builds inside an Ubuntu 22.04 container on a current runner, so the
+          # bundle needs at most glibc 2.35 (the libgcc_s PyInstaller copies in comes from
+          # the container) while the job outlives the ubuntu-22.04 runner images. The
+          # index digest covers both architectures. CPython is uv-managed (a
+          # python-build-standalone build with a shared libpython, glibc 2.17).
+          # glibc-floor.sh enforces the 2.35 ceiling.
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+            container: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+            python-preference: only-managed
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+            container: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+            python-preference: only-managed
+          # Apple silicon only. cryptography 50 and argon2-cffi-bindings 26 publish no
+          # x86_64 macOS wheel, so an Intel build would compile them from source (or,
+          # with --no-build-package below, fail). macOS uses python.org's CPython, the
+          # framework build PyInstaller is tested against.
+          - target: aarch64-apple-darwin
+            runner: macos-15
+            container: ""
+            python-preference: only-system
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 30
+    steps:
+      # The bare image has no git (checkout would fall back to a tarball, with no
+      # history for package.sh's SOURCE_DATE_EPOCH), no objdump for glibc-floor.sh and no
+      # python3 for smoke.sh's JSON check.
+      - name: Container tools
+        if: runner.os == 'Linux'
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git ca-certificates binutils python3
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The workspace belongs to the runner user, the container runs as root.
+      - name: Trust the workspace
+        if: runner.os == 'Linux'
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.os == 'macOS'
+        with:
+          python-version: "3.13"
+
+      # No cache, as in verify.
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          enable-cache: false
+
+      # Only the runtime dependencies, the `login` extra (so `auth login` works in the
+      # binary) and the pinned PyInstaller: no test or lint tool ends up in the bundle.
+      # --no-build-package makes a missing wheel for the two packages whose wheel
+      # coverage is thinnest a hard error rather than a silent compile from source.
+      - name: Install
+        env:
+          UV_PYTHON_PREFERENCE: ${{ matrix.python-preference }}
+          UV_PYTHON: "3.13"
+        run: >-
+          uv sync --frozen --no-default-groups --group freeze --extra login
+          --no-build-package cryptography --no-build-package argon2-cffi-bindings
+
+      - name: Freeze
+        run: uv run --no-sync pyinstaller --noconfirm --clean packaging/hipc-drive.spec
+
+      - name: glibc floor
+        if: runner.os == 'Linux'
+        run: packaging/glibc-floor.sh dist/hipc-drive 2.35
+
+      - name: Package
+        env:
+          TAG: ${{ github.ref_name }}
+          TARGET: ${{ matrix.target }}
+        run: packaging/package.sh dist/hipc-drive "${TAG#v}" "${TARGET}" release
+
+      - name: Smoke test
+        env:
+          TAG: ${{ github.ref_name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          packaging/smoke.sh "release/hipc-drive-${TAG#v}-${TARGET}.tar.gz" "${TAG#v}"
+          du -sh dist/hipc-drive
+          ls -l release/
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: hipc-drive-${{ matrix.target }}
+          path: release/*.tar.gz
+          if-no-files-found: error
+
+  # SHA256SUMS is signed keyless with cosign, as hippius-cli's releases are: Fulcio
+  # certifies this workflow's OIDC identity and the public Rekor log records the
+  # signature. A job of its own, so the OIDC token never shares a job with the
+  # `contents: write` token that github-release needs.
+  sign:
+    name: sign
+    needs: [binaries]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # the OIDC token Fulcio certifies
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: hipc-drive-*
+          path: release
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: release
+        run: sha256sum hipc-drive-*.tar.gz > SHA256SUMS && cat SHA256SUMS
+
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        with:
+          # The installer's bootstrap version, checked against a SHA-256 in the action.
+          cosign-release: v3.1.4
+
+      - name: Sign
+        working-directory: release
+        run: cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+
+      # The command docs/release.md gives a user, so a bundle it rejects fails here.
+      - name: Verify the signature as a user would
+        working-directory: release
+        run: |
+          cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+            --certificate-identity "${RELEASE_WORKFLOW}@${GITHUB_REF}" \
+            --certificate-oidc-issuer "${CERT_OIDC_ISSUER}"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: signed-checksums
+          path: |
+            release/SHA256SUMS
+            release/SHA256SUMS.sigstore.json
+          if-no-files-found: error
+
+  # Attaches the tarballs, SHA256SUMS and its signature to the tag's GitHub release,
+  # creating the release when it does not exist yet. Never replaces an asset already
+  # attached: a re-run that would change one fails instead. No Homebrew tap push here;
+  # hippius-cli generates and publishes the hipc-drive formula from SHA256SUMS.
+  github-release:
+    name: github-release
+    needs: [sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # gh release create / upload
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: hipc-drive-*
+          path: release
+          merge-multiple: true
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: signed-checksums
+          path: release
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          BUILT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # The tarballs were built from BUILT; a tag moved while they built would put
+          # them under another commit.
+          ref=$(gh api "repos/${GH_REPO}/git/ref/tags/${TAG}" --jq '.object.type + " " + .object.sha')
+          now="${ref#* }"
+          if [ "${ref%% *}" = "tag" ]; then
+            now=$(gh api "repos/${GH_REPO}/git/tags/${now}" --jq '.object.sha')
+          fi
+          if [ "${now}" != "${BUILT}" ]; then
+            echo "::error::tag ${TAG} moved to ${now} while ${BUILT} was built"
+            exit 1
+          fi
+          cat > notes.md <<EOF
+          Frozen \`hipc-drive\` binaries: \`hipc-drive-${TAG#v}-<target>.tar.gz\`. Verify \`SHA256SUMS\` with cosign 3.0 or later, then check your tarball against its line:
+
+          \`\`\`sh
+          cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \\
+            --certificate-identity ${RELEASE_WORKFLOW}@refs/tags/${TAG} \\
+            --certificate-oidc-issuer ${CERT_OIDC_ISSUER}
+          shasum -a 256 -c --ignore-missing SHA256SUMS
+          \`\`\`
+          EOF
+          assets=(release/*.tar.gz release/SHA256SUMS release/SHA256SUMS.sigstore.json)
+          if ! existing=$(gh api "repos/${GH_REPO}/releases/tags/${TAG}" 2>/dev/null); then
+            # gh creates the release as a draft, uploads, then publishes it; a failure
+            # part-way leaves a draft (docs/release.md: delete it, then re-run).
+            gh release create "${TAG}" --verify-tag --title "${TAG}" --notes-file notes.md \
+              "${assets[@]}"
+            exit 0
+          fi
+          # The release exists (created by hand, or a re-run). Upload what is missing,
+          # skip an asset whose SHA-256 already matches, never replace one that differs.
+          for f in "${assets[@]}"; do
+            name=$(basename "$f")
+            have=$(jq -r --arg n "$name" '.assets[] | select(.name == $n) | .digest // "none"' <<<"$existing")
+            want="sha256:$(sha256sum "$f" | cut -d' ' -f1)"
+            if [ -z "$have" ]; then
+              gh release upload "${TAG}" "$f"
+            elif [ "$have" = "$want" ]; then
+              echo "$name is already attached with the same digest"
+            else
+              echo "::error::$name is already attached with digest $have, not $want; delete it and re-run"
+              exit 1
+            fi
+          done
