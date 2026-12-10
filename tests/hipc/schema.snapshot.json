@@ -505,7 +505,7 @@
           "help": "A drive to enroll; repeat for several."
         },
         {
-          "name": "--account",
+          "name": "--owner",
           "value_name": "SS58",
           "required": false,
           "repeats": false,

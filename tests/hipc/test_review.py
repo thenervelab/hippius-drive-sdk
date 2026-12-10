@@ -245,7 +245,7 @@ def test_a_phrase_prompt_closed_unanswered_is_usage(
     monkeypatch.setattr("hippius_drive.hipc.cli._require_terminal", lambda _run: None)
     if answer:
         monkeypatch.setattr("click.prompt", _interrupt)
-    args = ["--output", "text", "key", "import", "--drive", "d", "--account", SS58]
+    args = ["--output", "text", "key", "import", "--drive", "d", "--owner", SS58]
     result = invoke(args, env, input=answer)
     assert result.exit_code == 2
     assert "error: the prompt was not answered" in result.stderr
@@ -289,7 +289,7 @@ def test_import_refuses_a_phrase_file_on_stdin(
 ) -> None:
     monkeypatch.setattr("hippius_drive.hipc.cli._require_terminal", lambda _run: None)
     error = error_of(
-        invoke(["key", "import", "--drive", "d", "--account", SS58, "--phrase-file", "-"], env)
+        invoke(["key", "import", "--drive", "d", "--owner", SS58, "--phrase-file", "-"], env)
     )
     assert (error["code"], "--phrase-file -" in error["message"]) == ("usage", True)
 
