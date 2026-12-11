@@ -243,6 +243,8 @@ jobs:
         run: packaging/package.sh dist/hipc-drive "${TAG#v}" "${TARGET}" release
 
       - name: Smoke test
+        # bash, not the container default `sh -e` (dash, which has no `pipefail`).
+        shell: bash
         env:
           TAG: ${{ github.ref_name }}
           TARGET: ${{ matrix.target }}
