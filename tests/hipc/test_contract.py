@@ -294,7 +294,7 @@ def test_the_last_hipc_release_is_told_to_upgrade_to_hippius(env: dict[str, str 
     """``hipc`` 0.28.0, the CLI's last release under that name, still sets ``HIPC_VERSION``."""
     env.update({"HIPC_CONTRACT": "1", "HIPC_VERSION": "0.28.0"})
     error = error_of(invoke(["files", "list"], env))
-    assert error["message"] == "hippius 0.28.0 is older than 0.29.0"
+    assert error["message"] == "the host CLI 0.28.0 is older than hippius 0.29.0"
     assert error["hint"] == "ask the user to run `brew upgrade thenervelab/tap/hippius`"
     assert error["details"]["upgrade"] == "brew upgrade thenervelab/tap/hippius"
     assert error["details"]["min_hipc"] == "0.29.0"

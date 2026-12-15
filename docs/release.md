@@ -21,6 +21,9 @@ A `v*` tag runs `.github/workflows/release.yml`, which publishes two things:
 2. `hippius_drive/_version.py` and the `CHANGELOG.md` section say the new version.
 3. The `ci` check on `main` is green, the conformance kit included.
 4. Draft the GitHub release notes in `docs/release-notes-<version>.md`.
+5. **Never re-run `v0.3.0`.** It was tagged at `efbda2f`, before the rename (`MIN_HIPC`
+   0.21.0), and both of its release runs failed. This code releases as 0.3.1, once
+   `hippius` 0.29.0 and the `thenervelab/tap/hippius` formula exist.
 
 ## Assets on the GitHub release
 
@@ -80,8 +83,8 @@ To build locally:
 ```sh
 uv sync --frozen --no-default-groups --group freeze
 uv run --no-sync pyinstaller --noconfirm --clean packaging/hipc-drive.spec
-packaging/package.sh dist/hipc-drive 0.3.0 x86_64-unknown-linux-gnu release
-packaging/smoke.sh release/hipc-drive-0.3.0-x86_64-unknown-linux-gnu.tar.gz 0.3.0
+packaging/package.sh dist/hipc-drive 0.3.1 x86_64-unknown-linux-gnu release
+packaging/smoke.sh release/hipc-drive-0.3.1-x86_64-unknown-linux-gnu.tar.gz 0.3.1
 ```
 
 ## When `github-release` fails part-way
@@ -110,7 +113,7 @@ target from it. The formula's shape:
 
 ```ruby
 class HipcDrive < Formula
-  desc "Hippius Drive extension for hippius"
+  desc "Hippius Drive files for the hippius CLI, encrypted and signed on this machine"
   homepage "https://github.com/thenervelab/hippius-drive-sdk"
   license "MIT"
   depends_on "thenervelab/tap/hippius"
@@ -118,10 +121,8 @@ class HipcDrive < Formula
   on_macos do
     # No Intel macOS tarball: an Intel Mac gets an install-time error, not a broken binary.
     depends_on arch: :arm64
-    on_arm do
-      url "https://github.com/thenervelab/hippius-drive-sdk/releases/download/vX.Y.Z/hipc-drive-X.Y.Z-aarch64-apple-darwin.tar.gz"
-      sha256 "<its line in SHA256SUMS>"
-    end
+    url "https://github.com/thenervelab/hippius-drive-sdk/releases/download/vX.Y.Z/hipc-drive-X.Y.Z-aarch64-apple-darwin.tar.gz"
+    sha256 "<its line in SHA256SUMS>"
   end
   # on_linux: on_arm aarch64-unknown-linux-gnu, on_intel x86_64-unknown-linux-gnu
 

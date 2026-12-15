@@ -6,6 +6,11 @@ version lives in `hippius_drive/_version.py`.
 
 ## [Unreleased]
 
+## 0.3.1 - 2026-12-15
+
+0.3.0 was tagged before the rename below and never published; 0.3.1 is the first
+release of everything listed under 0.3.0.
+
 ### Changed
 
 - **`hipc-drive` needs `hippius` 0.29.0 or later.** The host CLI was renamed from `hipc`

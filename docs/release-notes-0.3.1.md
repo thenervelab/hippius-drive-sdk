@@ -1,11 +1,12 @@
-# hippius-drive 0.3.0: Hippius Drive in hippius
+# hippius-drive 0.3.1: Hippius Drive in hippius
 
 This release adds `hipc-drive`, the `drive` extension of
 [hippius](https://github.com/thenervelab/hippius-cli). With it installed, `hippius drive files ...`
 and `hippius drive key ...` work with your Hippius Drive: end-to-end encrypted on your
 machine, with JSON output and exit codes an agent or a script can rely on. It needs
 `hippius` 0.29.0 or later, the first release of the host CLI under that name (up to 0.28.0
-it was `hipc`, and there is no `hipc` alias).
+it was `hipc`, and there is no `hipc` alias). It carries everything listed for 0.3.0,
+which was tagged before that rename and never published.
 
 > **Draft, release gate:** publish this release only after `hippius` 0.29.0 and its
 > Homebrew formula `thenervelab/tap/hippius` are out. Under an older `hipc`, `hipc-drive`
@@ -28,9 +29,9 @@ and keep `hipc-drive` and `_internal/` together; a symlink to `hipc-drive` on yo
 
 | Platform | Asset |
 |---|---|
-| Linux x86_64, glibc 2.35 or later (Ubuntu 22.04+, Debian 12+) | `hipc-drive-0.3.0-x86_64-unknown-linux-gnu.tar.gz` |
-| Linux arm64, glibc 2.35 or later | `hipc-drive-0.3.0-aarch64-unknown-linux-gnu.tar.gz` |
-| macOS, Apple silicon | `hipc-drive-0.3.0-aarch64-apple-darwin.tar.gz` |
+| Linux x86_64, glibc 2.35 or later (Ubuntu 22.04+, Debian 12+) | `hipc-drive-0.3.1-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux arm64, glibc 2.35 or later | `hipc-drive-0.3.1-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS, Apple silicon | `hipc-drive-0.3.1-aarch64-apple-darwin.tar.gz` |
 
 ## First run
 
@@ -63,10 +64,12 @@ master phrase does not reach an agent's transcript. Keys live in
 - SDK: `Client` and `AsyncClient` take `trust_env=False` to ignore proxy and CA settings
   in the environment, and the SDK pins `follow_redirects=False`.
 
-Full list: [CHANGELOG.md](https://github.com/thenervelab/hippius-drive-sdk/blob/main/CHANGELOG.md#030).
+Full list: [CHANGELOG.md](https://github.com/thenervelab/hippius-drive-sdk/blob/main/CHANGELOG.md),
+sections 0.3.1 and 0.3.0.
 Pull requests: [#53](https://github.com/thenervelab/hippius-drive-sdk/pull/53),
 [#55](https://github.com/thenervelab/hippius-drive-sdk/pull/55),
-[#56](https://github.com/thenervelab/hippius-drive-sdk/pull/56).
+[#56](https://github.com/thenervelab/hippius-drive-sdk/pull/56),
+[#65](https://github.com/thenervelab/hippius-drive-sdk/pull/65).
 
 ## Known limits
 

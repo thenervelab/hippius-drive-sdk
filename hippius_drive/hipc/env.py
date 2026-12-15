@@ -183,7 +183,9 @@ def check_contract(environ: Mapping[str, str]) -> None:
         if given is None:
             raise usage(f"HIPC_VERSION `{version[:32]}` is not a version", "unset HIPC_VERSION")
         if given < _required(MIN_HIPC):
-            raise _incompatible(f"hippius {version} is older than {MIN_HIPC}", CLI_FORMULA)
+            raise _incompatible(
+                f"the host CLI {version} is older than hippius {MIN_HIPC}", CLI_FORMULA
+            )
 
 
 def _incompatible(message: str, formula: str) -> HipcError:
