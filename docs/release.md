@@ -6,20 +6,24 @@ A `v*` tag runs `.github/workflows/release.yml`, which publishes two things:
    waits for `binaries`, so a version whose frozen build fails never reaches PyPI.
 2. **GitHub release** (`binaries`, `sign`, `github-release`): the frozen `hipc-drive`
    binary, which the Homebrew formula `thenervelab/tap/hipc-drive` installs. It is the
-   `drive` extension of [hipc](https://github.com/thenervelab/hippius-cli), and it also
+   `drive` extension of [hippius](https://github.com/thenervelab/hippius-cli), and it also
    runs on its own. Only a final release tag (`vX.Y.Z`) builds binaries; a PEP 440
    pre-release tag (`v1.2.0rc1`) publishes to PyPI alone.
 
 ## Release checklist
 
-1. **`hipc` first.** `hipc-drive` refuses a `hipc` older than `MIN_HIPC` in
+1. **`hippius` first.** `hipc-drive` refuses a `hippius` older than `MIN_HIPC` in
    `hippius_drive/hipc/env.py` (`extension_incompatible`). Push the `v*` tag only after
-   that `hipc` release is published, with its Homebrew formula, so the
-   `thenervelab/tap/hipc-drive` formula never depends on a `hipc` that does not exist.
-   For 0.3.0 that is `hipc` 0.21.0, which is not released yet.
+   that `hippius` release is published, with its Homebrew formula
+   `thenervelab/tap/hippius`, so the `thenervelab/tap/hipc-drive` formula never depends
+   on a `hippius` that does not exist. `MIN_HIPC` is 0.29.0, the first release of the
+   host CLI named `hippius` (up to 0.28.0 it was `hipc`, and no `hipc` alias remains).
 2. `hippius_drive/_version.py` and the `CHANGELOG.md` section say the new version.
 3. The `ci` check on `main` is green, the conformance kit included.
 4. Draft the GitHub release notes in `docs/release-notes-<version>.md`.
+5. **Never re-run `v0.3.0`.** It was tagged at `efbda2f`, before the rename (`MIN_HIPC`
+   0.21.0), and both of its release runs failed. This code releases as 0.3.1, once
+   `hippius` 0.29.0 and the `thenervelab/tap/hippius` formula exist.
 
 ## Assets on the GitHub release
 
@@ -31,8 +35,8 @@ A `v*` tag runs `.github/workflows/release.yml`, which publishes two things:
 | `SHA256SUMS` | `sha256sum` lines for the three tarballs |
 | `SHA256SUMS.sigstore.json` | cosign keyless signature bundle for `SHA256SUMS` |
 
-Target names are the Rust target triples hipc's own assets use. The Linux targets are
-`-gnu`, not hipc's `-musl`: a PyInstaller bundle carries CPython and the native wheels
+Target names are the Rust target triples hippius's own assets use. The Linux targets are
+`-gnu`, not hippius's `-musl`: a PyInstaller bundle carries CPython and the native wheels
 (cryptography, pynacl, argon2-cffi, blake3, pydantic-core), which link glibc. The
 bundle holds the runtime dependencies only: `hipc-drive` never signs in with an access
 key, so the `login` extra (coincurve, sr25519, pycryptodome) is not in it.
@@ -79,8 +83,8 @@ To build locally:
 ```sh
 uv sync --frozen --no-default-groups --group freeze
 uv run --no-sync pyinstaller --noconfirm --clean packaging/hipc-drive.spec
-packaging/package.sh dist/hipc-drive 0.3.0 x86_64-unknown-linux-gnu release
-packaging/smoke.sh release/hipc-drive-0.3.0-x86_64-unknown-linux-gnu.tar.gz 0.3.0
+packaging/package.sh dist/hipc-drive 0.3.1 x86_64-unknown-linux-gnu release
+packaging/smoke.sh release/hipc-drive-0.3.1-x86_64-unknown-linux-gnu.tar.gz 0.3.1
 ```
 
 ## When `github-release` fails part-way
@@ -103,24 +107,22 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 ## How the Homebrew formula consumes them
 
 This repository does not push to the tap. hippius-cli owns formula generation, as it
-does for `hipc`: it reads this release's `SHA256SUMS`, and writes
+does for `hippius`: it reads this release's `SHA256SUMS`, and writes
 `Formula/hipc-drive.rb` in `thenervelab/homebrew-tap` with one `url` and `sha256` per
 target from it. The formula's shape:
 
 ```ruby
 class HipcDrive < Formula
-  desc "Hippius Drive extension for hipc"
+  desc "Hippius Drive files for the hippius CLI, encrypted and signed on this machine"
   homepage "https://github.com/thenervelab/hippius-drive-sdk"
   license "MIT"
-  depends_on "thenervelab/tap/hipc"
+  depends_on "thenervelab/tap/hippius"
 
   on_macos do
     # No Intel macOS tarball: an Intel Mac gets an install-time error, not a broken binary.
     depends_on arch: :arm64
-    on_arm do
-      url "https://github.com/thenervelab/hippius-drive-sdk/releases/download/vX.Y.Z/hipc-drive-X.Y.Z-aarch64-apple-darwin.tar.gz"
-      sha256 "<its line in SHA256SUMS>"
-    end
+    url "https://github.com/thenervelab/hippius-drive-sdk/releases/download/vX.Y.Z/hipc-drive-X.Y.Z-aarch64-apple-darwin.tar.gz"
+    sha256 "<its line in SHA256SUMS>"
   end
   # on_linux: on_arm aarch64-unknown-linux-gnu, on_intel x86_64-unknown-linux-gnu
 
@@ -137,11 +139,11 @@ end
 ```
 
 `bin/hipc-drive` is a symlink into `libexec`, where `_internal/` sits beside the real
-executable. hipc finds the extension at `$(brew --prefix)/bin/hipc-drive`.
+executable. hippius finds the extension at `$(brew --prefix)/bin/hipc-drive`.
 
 ## The conformance kit in CI
 
-hippius-cli owns hipc's extension conformance kit (`extensions/conformance/` in
+hippius-cli owns hippius's extension conformance kit (`extensions/conformance/` in
 [hippius-cli](https://github.com/thenervelab/hippius-cli)); this repository runs it. The
 `conformance` job in `.github/workflows/ci.yml` checks out hippius-cli at the commit in
 `HIPPIUS_CLI_REF`, installs the runtime dependencies only (as the frozen binary), and runs
@@ -150,12 +152,12 @@ hippius-cli owns hipc's extension conformance kit (`extensions/conformance/` in
 `HIPPIUS_CLI_REF` is a full commit SHA, never a branch or tag name, so a change to the kit
 reaches this repository only through a reviewed bump. To bump it:
 
-1. Pick the ref. Once a `hipc` release holds the kit, use the commit of the release tag
-   that matches `MIN_HIPC` in `hippius_drive/hipc/env.py` (the oldest `hipc` this extension
+1. Pick the ref. Once a `hippius` release holds the kit, use the commit of the release tag
+   that matches `MIN_HIPC` in `hippius_drive/hipc/env.py` (the oldest `hippius` this extension
    supports); until then, a commit of hippius-cli's `main`:
 
    ```sh
-   gh api repos/thenervelab/hippius-cli/commits/v0.21.0 --jq .sha   # a release tag
+   gh api repos/thenervelab/hippius-cli/commits/v0.29.0 --jq .sha   # a release tag
    gh api repos/thenervelab/hippius-cli/commits/main --jq .sha      # main
    ```
 

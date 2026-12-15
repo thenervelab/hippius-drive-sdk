@@ -4,6 +4,28 @@ All notable changes to `hippius-drive` (the Python SDK, the `hippius-drive` CLI 
 `hipc-drive` extension). Versions follow [Semantic Versioning](https://semver.org/); the
 version lives in `hippius_drive/_version.py`.
 
+## [Unreleased]
+
+## 0.3.1 - 2026-12-15
+
+0.3.0 was tagged before the rename below and never published; 0.3.1 is the first
+release of everything listed under 0.3.0.
+
+### Changed
+
+- **`hipc-drive` needs `hippius` 0.29.0 or later.** The host CLI was renamed from `hipc`
+  to `hippius` in 0.29.0 (named `hipc` up to 0.28.0, with no alias left), so `MIN_HIPC`
+  is 0.29.0 and the commands are `hippius drive files ...` and `hippius drive key ...`.
+  An older `hipc`, or a CLI on an older contract, answers `extension_incompatible`
+  naming the `thenervelab/tap/hippius` formula (`brew upgrade thenervelab/tap/hippius`;
+  install it with `brew trust thenervelab/tap`, then
+  `brew install thenervelab/tap/hippius`). Hints and messages name `hippius`.
+  ([#64](https://github.com/thenervelab/hippius-drive-sdk/issues/64))
+- Unchanged: the extension is still `hipc-drive` (formula `thenervelab/tap/hipc-drive`),
+  and its contract names stay: `HIPC_CONTRACT`, `HIPC_VERSION`, `HIPC_HANDOFF`,
+  `HIPC_PROFILE`, the `__hipc` group, and `min_hipc` in the metadata and in the
+  `extension_incompatible` details.
+
 ## 0.3.0
 
 ### Added

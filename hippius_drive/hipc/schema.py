@@ -1,9 +1,9 @@
 """``__hipc schema``: the command tree, read from the click parser so it cannot drift.
 
-The shape follows ``hipc schema``: ``schema_version``, ``global_flags``,
+The shape follows ``hippius schema``: ``schema_version``, ``global_flags``,
 ``commands`` (each with ``path``, ``about``, ``effect``, ``confirmation``,
 ``args`` and ``flags``), and ``errors``. ``path`` leaves out ``drive``, which
-``hipc`` adds when it mounts the groups.
+``hippius`` adds when it mounts the groups.
 """
 
 from __future__ import annotations

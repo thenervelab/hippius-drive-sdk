@@ -3,7 +3,7 @@
 ``~/.hippius/drive/<profile>/<folder_hash>.key`` holds ``label``,
 ``folder_hash``, ``account_ss58`` and ``folder_mnemonic`` as JSON. A drive
 label never names a file: it is hashed first, so a label cannot reach outside
-the directory. The store is guarded as ``hipc`` guards its config file
+the directory. The store is guarded as ``hippius`` guards its config file
 (TENETS.md section 8): directories 0700, files 0600, opened without following
 a symlink, and checked on the open descriptor for owner, mode, type and size.
 
@@ -36,7 +36,7 @@ MAX_KEY_FILE = 1024 * 1024
 
 DEFAULT_PROFILE = "default"
 KEY_SUFFIX = ".key"
-IMPORT_HINT = "ask the user to run `hipc drive key import --drive {label}` at a terminal"
+IMPORT_HINT = "ask the user to run `hippius drive key import --drive {label}` at a terminal"
 
 _PROFILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 _FOLDER_HASH = re.compile(r"[0-9a-f]{16}")
@@ -82,7 +82,7 @@ class DriveKey:
 
 
 def profile(environ: Mapping[str, str]) -> str:
-    """The ``hipc`` profile the keys belong to: ``HIPC_PROFILE``, else ``default``.
+    """The ``hippius`` profile the keys belong to: ``HIPC_PROFILE``, else ``default``.
 
     Args:
         environ: The environment.
@@ -316,7 +316,7 @@ def _ensure_directory(root: Path) -> None:
 def _check_tree(root: Path) -> None:
     """Check ``~/.hippius``, ``drive/`` and the profile directory: any could be swapped.
 
-    ``~/.hippius`` is ``hipc``'s directory, held to its rule (nobody else may write in
+    ``~/.hippius`` is ``hippius``'s directory, held to its rule (nobody else may write in
     it); ``drive/`` and the profile directory hold keys, so nobody else may even read.
     """
     _check_directory(root.parent.parent, private=False)

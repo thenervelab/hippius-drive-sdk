@@ -393,12 +393,16 @@ containing `..`, a batch over the 1000-id cap, a replacement missing its
 `revision_seq`) is reported the same way, because from the command line those
 are user errors rather than defects.
 
-## `hipc-drive`: the `hipc` extension
+## `hipc-drive`: the `hippius` extension
 
 A second command, installed with the package, speaks the dialect of
-[`hipc`](https://github.com/thenervelab/hippius-cli) (its `TENETS.md`) and the
-extension contract v1. `hipc drive files ...` runs it; it also runs on its own
+[`hippius`](https://github.com/thenervelab/hippius-cli) (its `TENETS.md`) and the
+extension contract v1. `hippius drive files ...` runs it; it also runs on its own
 with the same grammar (`hipc-drive files list`). `hippius-drive` is unchanged.
+It needs `hippius` 0.29.0 or later (the host CLI was named `hipc` up to 0.28.0):
+`brew trust thenervelab/tap`, then `brew install thenervelab/tap/hippius`. The
+extension keeps its name, `hipc-drive`, and the contract keeps its `HIPC_*`
+variables and `__hipc` group.
 
 ```bash
 hipc-drive key import --drive default --owner 5Grw...      # at a terminal: asks for the master phrase
@@ -417,7 +421,7 @@ hipc-drive files create PATH... --directory               # empty directories
 
 Every `files` command takes `--drive LABEL`; with one drive enrolled it may be
 left out. Global flags work anywhere on the line: `--output auto|text|json`,
-`--json`, `--yes`, `--dry-run`, `--no-input`, `--quiet`, `--debug`. `hipc`
+`--json`, `--yes`, `--dry-run`, `--no-input`, `--quiet`, `--debug`. `hippius`
 takes its own global flags out of the words it forwards and puts these back
 once, right after the program name or after the command words; every command
 takes them in either place, and `--no-input` and `--quiet` are accepted even
@@ -429,7 +433,7 @@ where there is nothing to ask or to quieten.
   array. A failure is one `{"error": {...}}` object on stderr with every field
   (`code`, `message`, `request_id`, `hint`, `retryable`, `side_effects`,
   `http_status`, `retry_after_ms`, `details`), and the exit code is 0, 1 or 2
-  only. `code` is from `hipc`'s table, plus `extension_incompatible`.
+  only. `code` is from `hippius`'s table, plus `extension_incompatible`.
 - **Guards.** `files delete`, `files upload --overwrite` and `key delete`
   need `--yes` (else `confirmation_required`, exit 2, nothing sent); a person
   at a terminal is asked instead. `--dry-run` prints
@@ -441,7 +445,7 @@ where there is nothing to ask or to quieten.
   traceback.
 - **Keys.** `key import` derives one folder key per `--drive` from the master
   phrase, for the account `--owner SS58` names (the configured `account_ss58`
-  when omitted; it is not `--account`, which is `hipc`'s own flag), and writes `~/.hippius/drive/<profile>/<folder_hash>.key` (0600, in a
+  when omitted; it is not `--account`, which is `hippius`'s own flag), and writes `~/.hippius/drive/<profile>/<folder_hash>.key` (0600, in a
   0700 directory; `HIPC_PROFILE`, else `default`). The phrase is not stored.
   It runs only when stdin and stderr are terminals and neither `CI` nor
   `AI_AGENT` is set, so the phrase never reaches an agent's transcript
@@ -459,8 +463,8 @@ where there is nothing to ask or to quieten.
   token can still list, delete and unregister every drive of the account until
   the server binds tokens to drives. Shares and invites need the master
   phrase and are not in this command.
-- **Handoff.** When `hipc` runs it (`HIPC_HANDOFF=1`), the token comes from
-  `HIPPIUS_TOKEN` only. `hipc` runs it with no token when its profile holds
+- **Handoff.** When `hippius` runs it (`HIPC_HANDOFF=1`), the token comes from
+  `HIPPIUS_TOKEN` only. `hippius` runs it with no token when its profile holds
   none: `key import`, `key list`, `key status` (`token_present: false`),
   `key delete`, any `--dry-run`, `--help` and `__hipc` still work, and a
   command that reaches the server fails `auth` (exit 1). A handed-over
@@ -472,9 +476,11 @@ where there is nothing to ask or to quieten.
   info, path or query, and `details` `{"host", "source"}`, where `source` is
   `HIPPIUS_SERVER_URL` or `config`), with no proxy or CA setting read
   from the environment and no redirect followed. A missing or refused token
-  asks the user to run `hipc auth login --extension drive --paste`. A
-  `HIPC_CONTRACT` other than 1, or a `HIPC_VERSION` older than 0.21.0, is
-  `extension_incompatible`; a pre-release of 0.21.0 counts as 0.21.0.
+  asks the user to run `hippius auth login --extension drive --paste`. A
+  `HIPC_CONTRACT` other than 1, or a `HIPC_VERSION` older than 0.29.0, is
+  `extension_incompatible`; a pre-release of 0.29.0 counts as 0.29.0. 0.29.0 is the first
+  release of the host CLI named `hippius`; up to 0.28.0 it was `hipc`, which this
+  refuses with the hint `brew upgrade thenervelab/tap/hippius`.
 - **Machine interface.** `hipc-drive __hipc metadata` and
   `hipc-drive __hipc schema` print JSON without the network or credentials.
   The schema is read from the parser: each command's `path`, `about`,

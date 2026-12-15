@@ -1,10 +1,10 @@
-"""``hipc-drive``: Drive files and keys in ``hipc``'s grammar (``hipc drive files ...``).
+"""``hipc-drive``: Drive files and keys in ``hippius``'s grammar (``hippius drive files ...``).
 
-The dialect is ``hipc``'s (TENETS.md sections 2 to 5 and 9): resource then
+The dialect is ``hippius``'s (TENETS.md sections 2 to 5 and 9): resource then
 verb, a JSON document per success, one JSON error object per failure, exit
 codes 0, 1 and 2, ``--yes`` before a delete or an overwrite, and ``--dry-run``
 that sends nothing. The extension contract it speaks is v1: ``__hipc
-metadata`` and ``__hipc schema`` describe it to ``hipc`` without the network.
+metadata`` and ``__hipc schema`` describe it to ``hippius`` without the network.
 """
 
 from __future__ import annotations
@@ -172,7 +172,7 @@ def _paged(function: Callable[..., Any]) -> Callable[..., Any]:
 @click.version_option(__version__, "-V", "--version", prog_name=BINARY)
 @click.pass_context
 def main(ctx: click.Context) -> None:
-    """Hippius Drive files, encrypted on this machine, in hipc's grammar."""
+    """Hippius Drive files, encrypted on this machine, in hippius's grammar."""
     run: Run = ctx.obj
     if ctx.invoked_subcommand == "__hipc":
         return
@@ -690,7 +690,7 @@ def _require_terminal(run: Run) -> None:
     if not person:
         raise usage(
             "`key import` reads the master phrase, so it runs only at a terminal",
-            "ask the user to run `hipc drive key import --drive LABEL` in their own terminal",
+            "ask the user to run `hippius drive key import --drive LABEL` in their own terminal",
         )
 
 
@@ -774,12 +774,12 @@ def key_delete(run: Run, drive: str) -> None:
 
 @main.group("__hipc", hidden=True)
 def reserved() -> None:
-    """The machine interface hipc reads: no network, no credentials."""
+    """The machine interface hippius reads: no network, no credentials."""
 
 
 @reserved.command("metadata")
 def reserved_metadata() -> None:
-    """Who this extension is and which hipc it needs."""
+    """Who this extension is and which hippius it needs."""
     click.echo(json.dumps(metadata()))
 
 

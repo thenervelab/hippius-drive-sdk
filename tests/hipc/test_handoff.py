@@ -1,4 +1,4 @@
-"""``hipc`` dispatches: with or without a token (amendment A), global flags re-emitted (B)."""
+"""``hippius`` dispatches: with or without a token (amendment A), global flags re-emitted (B)."""
 
 from __future__ import annotations
 
@@ -17,16 +17,16 @@ from tests.hipc.conftest import (
     invoke,
 )
 
-LOGIN = "ask the user to run `hipc auth login --extension drive --paste`"
+LOGIN = "ask the user to run `hippius auth login --extension drive --paste`"
 
 
 def handed(env: dict[str, str | None], *, token: bool) -> dict[str, str | None]:
-    """The environment ``hipc`` 0.21.0 sets; with no slot token it sets neither token variable."""
+    """The environment ``hippius`` 0.29.0 sets; with no slot token it sets no token variable."""
     env.update(
         {
             "HIPC_HANDOFF": "1",
             "HIPC_CONTRACT": "1",
-            "HIPC_VERSION": "0.21.0",
+            "HIPC_VERSION": "0.29.0",
             "HIPC_PROFILE": "default",
             "HIPPIUS_SERVER_URL": None,
             "HIPPIUS_TOKEN": TOKEN if token else None,
@@ -108,11 +108,11 @@ def test_leaves_that_need_a_token_ask_for_a_sign_in(
 
 @pytest.mark.parametrize("variable", ["HIPPIUS_TOKEN", "HIPPIUS_TOKEN_ORIGIN"])
 def test_an_empty_handed_token_is_no_token(env: dict[str, str | None], variable: str) -> None:
-    """hipc may set the variables empty rather than unset; the message is still "no token"."""
+    """hippius may set the variables empty rather than unset; the message is still "no token"."""
     env = handed(env, token=False)
     env[variable] = ""
     error = error_of(invoke(["files", "list"], env))
-    assert (error["code"], error["message"]) == ("auth", "hipc handed over no token")
+    assert (error["code"], error["message"]) == ("auth", "hippius handed over no token")
 
 
 def test_key_import_runs_without_a_token(
@@ -151,7 +151,7 @@ def test_key_status_says_whether_a_usable_token_was_handed_over(
 
 
 def test_key_import_has_owner_and_no_account_flag(env: dict[str, str | None]) -> None:
-    """hipc owns `--account` as a global flag, so the owner is `--owner`."""
+    """hippius owns `--account` as a global flag, so the owner is `--owner`."""
     shown = invoke(["key", "import", "--help"], env).stdout
     assert "--owner SS58" in shown
     assert "--account" not in shown
@@ -160,7 +160,7 @@ def test_key_import_has_owner_and_no_account_flag(env: dict[str, str | None]) ->
     assert error_of(result)["code"] == "usage"
 
 
-# --- amendment B: hipc's global flags, after the program name or after the leaf words ----
+# --- amendment B: hippius's global flags, after the program name or after the leaf words ----
 
 
 @pytest.mark.usefixtures("enrolled")

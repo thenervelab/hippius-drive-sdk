@@ -19,7 +19,7 @@ from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
-# The console entry point the binary runs, as `module:function`: the hipc extension
+# The console entry point the binary runs, as `module:function`: the hippius extension
 # contract command (pyproject's `hipc-drive` script).
 ENTRY = "hippius_drive.hipc.cli:run"
 
