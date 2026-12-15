@@ -313,7 +313,7 @@ def handoff(env: dict[str, str | None], **extra: str | None) -> dict[str, str | 
         {
             "HIPC_HANDOFF": "1",
             "HIPC_CONTRACT": "1",
-            "HIPC_VERSION": "0.21.0",
+            "HIPC_VERSION": "0.29.0",
             "HIPPIUS_TOKEN_ORIGIN": "https://api.hippius.com",
             "HIPPIUS_SERVER_URL": None,
         }
@@ -333,7 +333,7 @@ def test_handoff_without_a_token_origin_fails_closed(env: dict[str, str | None])
 @pytest.mark.usefixtures("enrolled")
 def test_handoff_without_a_token_asks_the_user_to_log_in(env: dict[str, str | None]) -> None:
     error = error_of(invoke(["files", "list"], handoff(env, HIPPIUS_TOKEN=None)))
-    assert error["hint"] == "ask the user to run `hipc auth login --extension drive --paste`"
+    assert error["hint"] == "ask the user to run `hippius auth login --extension drive --paste`"
 
 
 @pytest.mark.usefixtures("enrolled")

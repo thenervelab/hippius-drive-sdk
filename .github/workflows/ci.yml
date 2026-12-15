@@ -70,7 +70,7 @@ jobs:
 
   conformance:
     name: conformance (${{ matrix.os }})
-    # hipc's extension contract v1 conformance kit. hippius-cli owns the kit; this
+    # hippius's extension contract v1 conformance kit. hippius-cli owns the kit; this
     # job runs it against the hipc-drive entry point. The ref is a full commit SHA:
     # docs/release.md says how to bump it.
     runs-on: ${{ matrix.os }}
@@ -79,7 +79,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     env:
-      HIPPIUS_CLI_REF: 884e92dfd5ec50c1bd3402da739dd6462b9fa0e3  # hippius-cli main, 2026-12-10
+      HIPPIUS_CLI_REF: aed573f5d5ed703da31a5f8c4e7d71c4693662ae  # hippius-cli v0.29.0 (main), 2026-12-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

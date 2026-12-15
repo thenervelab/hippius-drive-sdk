@@ -19,8 +19,12 @@ from hippius_drive.hipc.failure import LOGIN_HINT, HipcError, usage
 CONTRACT = 1
 """The extension contract this program speaks."""
 
-MIN_HIPC = "0.21.0"
-"""The oldest ``hipc`` that dispatches to this contract."""
+MIN_HIPC = "0.29.0"
+"""The oldest ``hippius`` that dispatches to this contract.
+
+The host CLI was named ``hipc`` up to 0.28.0; 0.29.0 is the first release named ``hippius``.
+The name keeps ``hipc`` because the contract (``min_hipc``, ``HIPC_*``) does.
+"""
 
 DRIVE_HOSTS = (
     "https://eu-central-1-arion.hippius.com",
@@ -29,13 +33,13 @@ DRIVE_HOSTS = (
 """The only servers a handed-over token goes to. A test pins them to the SDK's regions."""
 
 TOKEN_ORIGIN = "https://api.hippius.com"  # noqa: S105 - an origin, not a token
-"""The origin ``hipc`` hands a token over for."""
+"""The origin ``hippius`` hands a token over for."""
 
 ENV_SERVER = "HIPPIUS_SERVER_URL"
 """The variable that names the Drive server."""
 
 FORMULA = "thenervelab/tap/hipc-drive"
-HIPC_FORMULA = "thenervelab/tap/hipc"
+CLI_FORMULA = "thenervelab/tap/hippius"
 
 _OFF = frozenset({"", "0", "false", "no", "off"})
 _OUTPUTS = ("auto", "text", "json")
@@ -54,7 +58,7 @@ _MAX_CONTRACT_DIGITS = 6
 
 @dataclass
 class Globals:
-    """The global flags, which work anywhere on the command line, as ``hipc``'s do.
+    """The global flags, which work anywhere on the command line, as ``hippius``'s do.
 
     Attributes:
         output: ``auto``, ``text`` or ``json`` as given; ``--json`` sets ``json``.
@@ -153,10 +157,10 @@ def json_mode(flags: Globals, environ: Mapping[str, str], stdout: TextIO | None 
 
 
 def check_contract(environ: Mapping[str, str]) -> None:
-    """Refuse a ``hipc`` that speaks another contract, or is older than :data:`MIN_HIPC`.
+    """Refuse a ``hippius`` that speaks another contract, or is older than :data:`MIN_HIPC`.
 
     Args:
-        environ: The environment ``hipc`` set.
+        environ: The environment ``hippius`` set.
 
     Raises:
         HipcError: ``extension_incompatible``, or ``usage`` for a malformed variable.
@@ -170,8 +174,8 @@ def check_contract(environ: Mapping[str, str]) -> None:
         if int(contract) != CONTRACT:
             newer = int(contract) > CONTRACT
             raise _incompatible(
-                f"hipc speaks extension contract {int(contract)}; hipc-drive speaks {CONTRACT}",
-                FORMULA if newer else HIPC_FORMULA,
+                f"hippius speaks extension contract {int(contract)}; hipc-drive speaks {CONTRACT}",
+                FORMULA if newer else CLI_FORMULA,
             )
     version = environ.get("HIPC_VERSION", "").strip()
     if version:
@@ -179,7 +183,7 @@ def check_contract(environ: Mapping[str, str]) -> None:
         if given is None:
             raise usage(f"HIPC_VERSION `{version[:32]}` is not a version", "unset HIPC_VERSION")
         if given < _required(MIN_HIPC):
-            raise _incompatible(f"hipc {version} is older than {MIN_HIPC}", HIPC_FORMULA)
+            raise _incompatible(f"hippius {version} is older than {MIN_HIPC}", CLI_FORMULA)
 
 
 def _incompatible(message: str, formula: str) -> HipcError:
@@ -201,8 +205,8 @@ def _incompatible(message: str, formula: str) -> HipcError:
 def _semver(text: str) -> tuple[int, int, int] | None:
     """The release triple. A pre-release or build of a release counts as that release.
 
-    So a development ``hipc`` 0.21.0-rc.1 may dispatch to an extension that needs 0.21.0;
-    a 0.20.x of any kind may not.
+    So a development ``hippius`` 0.29.0-rc.1 may dispatch to an extension that needs 0.29.0;
+    a 0.28.x of any kind may not.
     """
     match = _SEMVER.fullmatch(text.strip())
     if match is None:
@@ -219,7 +223,7 @@ def _required(text: str) -> tuple[int, int, int]:
 
 
 def handed_over(environ: Mapping[str, str]) -> bool:
-    """Whether ``hipc`` started this run and handed its token over (``HIPC_HANDOFF=1``).
+    """Whether ``hippius`` started this run and handed its token over (``HIPC_HANDOFF=1``).
 
     Args:
         environ: The environment.
@@ -260,7 +264,7 @@ def check_handoff_server(
     raise HipcError(
         "usage",
         f"the Drive server is set to {shown}, which is not a Hippius Drive host: a token "
-        "hipc handed over goes only to the Hippius Drive servers",
+        "hippius handed over goes only to the Hippius Drive servers",
         hint=hint,
         details={"host": host, "source": source},
     )
@@ -286,10 +290,10 @@ def _host_of(url: str) -> str | None:
 
 
 def handoff_token(environ: Mapping[str, str]) -> str:
-    """The token ``hipc`` handed over, checked to belong to the production API origin.
+    """The token ``hippius`` handed over, checked to belong to the production API origin.
 
     Args:
-        environ: The environment ``hipc`` set.
+        environ: The environment ``hippius`` set.
 
     Returns:
         The token from ``HIPPIUS_TOKEN``.
@@ -299,16 +303,16 @@ def handoff_token(environ: Mapping[str, str]) -> str:
     """
     token = environ.get("HIPPIUS_TOKEN", "").strip()
     if not token:
-        # hipc dispatches with no token when its profile holds none (amendment A): only the
+        # hippius dispatches with no token when its profile holds none (amendment A): only the
         # leaves that reach the server need one, and the user signs in, not the agent.
-        raise HipcError("auth", "hipc handed over no token", hint=LOGIN_HINT)
+        raise HipcError("auth", "hippius handed over no token", hint=LOGIN_HINT)
     origin = environ.get("HIPPIUS_TOKEN_ORIGIN", "").strip().rstrip("/")
     if origin != TOKEN_ORIGIN:
-        # Unset fails closed too: only hipc's word that the token is production's lets it out.
+        # Unset fails closed too: only hippius's word that the token is production's lets it out.
         said = "named no origin for it" if not origin else "said it is for another origin"
         raise HipcError(
             "auth",
-            f"hipc handed over a token and {said}; Drive takes tokens for {TOKEN_ORIGIN}",
+            f"hippius handed over a token and {said}; Drive takes tokens for {TOKEN_ORIGIN}",
             hint=LOGIN_HINT,
         )
     return token

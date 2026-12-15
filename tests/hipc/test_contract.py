@@ -266,9 +266,9 @@ def test_a_token_from_the_config_file_is_used_standalone(
     ("variables", "code", "formula"),
     [
         ({"HIPC_CONTRACT": "2"}, "extension_incompatible", "hipc-drive"),
-        ({"HIPC_CONTRACT": "0"}, "extension_incompatible", "tap/hipc`"),
-        ({"HIPC_VERSION": "0.20.9"}, "extension_incompatible", "tap/hipc`"),
-        ({"HIPC_VERSION": "0.20.9-rc.1"}, "extension_incompatible", "tap/hipc`"),
+        ({"HIPC_CONTRACT": "0"}, "extension_incompatible", "tap/hippius`"),
+        ({"HIPC_VERSION": "0.28.0"}, "extension_incompatible", "tap/hippius`"),
+        ({"HIPC_VERSION": "0.28.9-rc.1"}, "extension_incompatible", "tap/hippius`"),
         ({"HIPC_CONTRACT": "\u0661"}, "usage", None),
         ({"HIPC_CONTRACT": "1" * 7}, "usage", None),
         ({"HIPC_VERSION": "0.\u0662\u0661.0"}, "usage", None),
@@ -290,8 +290,18 @@ def test_an_incompatible_hipc_is_refused(
         assert error["hint"].endswith(f"{formula}") or formula in error["hint"]
 
 
+def test_the_last_hipc_release_is_told_to_upgrade_to_hippius(env: dict[str, str | None]) -> None:
+    """``hipc`` 0.28.0, the CLI's last release under that name, still sets ``HIPC_VERSION``."""
+    env.update({"HIPC_CONTRACT": "1", "HIPC_VERSION": "0.28.0"})
+    error = error_of(invoke(["files", "list"], env))
+    assert error["message"] == "hippius 0.28.0 is older than 0.29.0"
+    assert error["hint"] == "ask the user to run `brew upgrade thenervelab/tap/hippius`"
+    assert error["details"]["upgrade"] == "brew upgrade thenervelab/tap/hippius"
+    assert error["details"]["min_hipc"] == "0.29.0"
+
+
 @pytest.mark.parametrize(
-    "version", ["0.21.0", "0.21.0-rc.1", "0.21.0-dev", "0.21.1", "1.0.0", "v0.22.0+build.5"]
+    "version", ["0.29.0", "0.29.0-rc.1", "0.29.0-dev", "0.29.1", "1.0.0", "v0.30.0+build.5"]
 )
 def test_a_compatible_hipc_goes_on(env: dict[str, str | None], version: str) -> None:
     env.update({"HIPC_CONTRACT": "1", "HIPC_VERSION": version})
@@ -307,7 +317,7 @@ def test_metadata_works_even_for_an_old_hipc_and_without_credentials(
         "contract": 1,
         "name": "drive",
         "version": __version__,
-        "min_hipc": "0.21.0",
+        "min_hipc": "0.29.0",
         "groups": ["files", "key"],
         "about": doc["about"],
     }
@@ -322,7 +332,7 @@ def handoff(env: dict[str, str | None], **extra: str) -> dict[str, str | None]:
         {
             "HIPC_HANDOFF": "1",
             "HIPC_CONTRACT": "1",
-            "HIPC_VERSION": "0.21.0",
+            "HIPC_VERSION": "0.29.0",
             "HIPPIUS_TOKEN_ORIGIN": "https://api.hippius.com",
             "HIPPIUS_SERVER_URL": None,
         }
@@ -388,7 +398,7 @@ def test_handoff_takes_the_environment_token_and_ignores_the_config_one(
     monkeypatch.setattr("hippius_drive._config.CONFIG_PATH", config)
     env = handoff(env, HIPPIUS_TOKEN="")
     error = error_of(invoke(["files", "list"], env))
-    assert (error["code"], error["message"]) == ("auth", "hipc handed over no token")
+    assert (error["code"], error["message"]) == ("auth", "hippius handed over no token")
 
 
 @pytest.mark.usefixtures("enrolled")

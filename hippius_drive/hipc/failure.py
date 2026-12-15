@@ -1,6 +1,6 @@
-"""The one error object ``hipc`` prints, and the mapping from SDK exceptions to it.
+"""The one error object ``hippius`` prints, and the mapping from SDK exceptions to it.
 
-``code`` comes from ``hipc``'s closed table (TENETS.md section 4); the exit code
+``code`` comes from ``hippius``'s closed table (TENETS.md section 4); the exit code
 follows from it and is only ever 1 or 2. Every message passes through
 :func:`scrub` before it is printed, so a token, password, phrase or share-link
 fragment that reached a message by accident is not repeated.
@@ -25,7 +25,7 @@ ERRORS: tuple[tuple[str, int, str, str | None], ...] = (
     (
         "extension_incompatible",
         2,
-        "hipc-drive and hipc do not speak the same contract version; the hint names the "
+        "hipc-drive and hippius do not speak the same contract version; the hint names the "
         "`brew upgrade` that fixes it",
         None,
     ),
@@ -96,7 +96,7 @@ def _scrub_value(value: Any) -> Any:
 
 @dataclass
 class HipcError(Exception):
-    """A failure, as the error object ``hipc`` prints.
+    """A failure, as the error object ``hippius`` prints.
 
     Attributes:
         code: A code from :data:`ERRORS`.
@@ -163,8 +163,8 @@ def usage(message: str, hint: str | None = None) -> HipcError:
     return HipcError("usage", message, hint=hint)
 
 
-LOGIN_HINT = "ask the user to run `hipc auth login --extension drive --paste`"
-"""The fix for a missing or refused token when ``hipc`` handed it over: the user's call."""
+LOGIN_HINT = "ask the user to run `hippius auth login --extension drive --paste`"
+"""The fix for a missing or refused token when ``hippius`` handed it over: the user's call."""
 
 
 def from_drive_error(exc: errors.DriveError, *, wrote: bool, handoff: bool = False) -> HipcError:
@@ -172,7 +172,7 @@ def from_drive_error(exc: errors.DriveError, *, wrote: bool, handoff: bool = Fal
 
     Args:
         exc: The SDK failure.
-        handoff: Whether ``hipc`` handed the token over, which changes how it is fixed.
+        handoff: Whether ``hippius`` handed the token over, which changes how it is fixed.
         wrote: Whether a write may have landed in this run: an earlier one
             succeeded, or this one failed after it was sent (a timeout, a 5xx,
             an unreadable 2xx). Then ``side_effects`` is ``partial`` and the

@@ -151,7 +151,7 @@ jobs:
 
   # The frozen `hipc-drive` binary, one tarball per target, for the Homebrew formula
   # hippius-cli generates (`brew install thenervelab/tap/hipc-drive`). Target names match
-  # hipc's release assets. Each is built on its own architecture: PyInstaller does not
+  # hippius's release assets. Each is built on its own architecture: PyInstaller does not
   # cross-compile. See docs/release.md.
   binaries:
     name: binary (${{ matrix.target }})

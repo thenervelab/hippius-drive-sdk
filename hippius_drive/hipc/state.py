@@ -56,7 +56,7 @@ class Run:
 
     @property
     def handoff(self) -> bool:
-        """Whether ``hipc`` started this run and handed its token over."""
+        """Whether ``hippius`` started this run and handed its token over."""
         return hipc_env.handed_over(self.environ)
 
     @property
@@ -91,7 +91,7 @@ class Run:
         return all(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr))
 
     def token(self) -> str:
-        """The bearer token; checked against the handoff rules when ``hipc`` handed it over.
+        """The bearer token; checked against the handoff rules when ``hippius`` handed it over.
 
         Returns:
             The token.
@@ -107,7 +107,7 @@ class Run:
                 raise HipcError(
                     "auth",
                     "no API token is configured",
-                    hint=f"run this through `hipc`, or set {_config.ENV_TOKEN}",
+                    hint=f"run this through `hippius`, or set {_config.ENV_TOKEN}",
                 )
         register_secret(token)
         return token
