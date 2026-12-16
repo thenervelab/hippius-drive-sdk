@@ -511,7 +511,7 @@
           "repeats": false,
           "possible_values": [],
           "default": null,
-          "help": "The account that owns the drives; the configured one when omitted."
+          "help": "The account that owns the drives; the one hippius signed in with when omitted."
         }
       ]
     },
@@ -568,7 +568,7 @@
     {
       "code": "extension_incompatible",
       "exit": 2,
-      "meaning": "hipc-drive and hippius do not speak the same contract version; the hint names the `brew upgrade` that fixes it",
+      "meaning": "hippius-drive and hippius do not speak the same contract version, or hippius is older than min_host; the hint names `hippius drive install`",
       "flag": null
     },
     {
@@ -634,7 +634,7 @@
     {
       "code": "internal",
       "exit": 1,
-      "meaning": "500, an answer hipc-drive cannot read, or a file that will not decrypt",
+      "meaning": "500, an answer hippius-drive cannot read, or a file that will not decrypt",
       "flag": null
     }
   ]

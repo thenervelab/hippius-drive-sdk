@@ -45,7 +45,7 @@ cipher[]         plaintext_len, plaintext_hex, key_hex, ciphertext_hex,
 hashes           path, path_hash, salted_plaintext_hex, salted_hash
 manifest         plaintext_hex, key_hex, relative_path, timestamp,
                  revision_seq, tos_text, and the manifest object itself
-mnemonic_store[] iterations, salt_b64, iv_b64, password, mnemonic, file
+mnemonic_store[] not replayed: the SDK no longer reads enc_mnemonic.json
 mnemonic_blob    passphrase, mnemonic, salt_b64, nonce_b64, kdf, blob
 rename_text      pairs[] (old_hex, new_hex), text
 ```

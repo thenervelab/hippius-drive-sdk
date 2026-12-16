@@ -1,4 +1,4 @@
-"""``hipc-drive key ...`` and the per-drive key store."""
+"""``hippius-drive key ...`` and the per-drive key store."""
 
 from __future__ import annotations
 
@@ -10,21 +10,26 @@ from pathlib import Path
 import pytest
 
 from hippius_drive.crypto import kdf
-from hippius_drive.hipc import keystore
-from hippius_drive.hipc.failure import HipcError
-from tests.hipc.conftest import LABEL, MASTER, SS58, document_of, enroll, error_of, invoke
+from hippius_drive.ext import keystore
+from hippius_drive.ext.failure import ExtError
+from tests.ext.conftest import LABEL, MASTER, SS58, document_of, enroll, error_of, invoke
 
 POSIX_ONLY = pytest.mark.skipif(os.name != "posix", reason="POSIX owner and mode checks")
 
 
 def store_dir(env: dict[str, str | None]) -> Path:
-    return Path(str(env["HOME"])) / ".hippius" / "drive" / (env.get("HIPC_PROFILE") or "default")
+    return (
+        Path(str(env["HOME"]))
+        / ".hippius"
+        / "drive"
+        / (env.get("HIPPIUS_EXT_PROFILE") or "default")
+    )
 
 
 @pytest.fixture
 def terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pretend a person is at the terminal: stdin and stderr are TTYs."""
-    monkeypatch.setattr("hippius_drive.hipc.cli._require_terminal", lambda _run: None)
+    monkeypatch.setattr("hippius_drive.ext.cli._require_terminal", lambda _run: None)
 
 
 def phrase_file(tmp_path: Path) -> Path:
@@ -69,7 +74,7 @@ def test_import_enrolls_each_drive_and_never_stores_the_phrase(
 
 @pytest.mark.usefixtures("terminal")
 def test_import_prompts_for_the_phrase_hidden(env: dict[str, str | None]) -> None:
-    env["HIPPIUS_ACCOUNT_SS58"] = SS58
+    env["HIPPIUS_EXT_ACCOUNT"] = SS58
     result = invoke(
         ["--output", "text", "key", "import", "--drive", "default"], env, input=MASTER + "\n"
     )
@@ -91,6 +96,54 @@ def test_import_refuses_a_bad_phrase(env: dict[str, str | None]) -> None:
 def test_import_needs_an_account(env: dict[str, str | None]) -> None:
     error = error_of(invoke(["key", "import", "--drive", "d"], env, input=MASTER + "\n"))
     assert "--owner" in error["hint"]
+
+
+@pytest.mark.usefixtures("terminal")
+def test_import_ignores_the_old_account_variable(env: dict[str, str | None]) -> None:
+    env["HIPPIUS_ACCOUNT_SS58"] = SS58
+    error = error_of(invoke(["key", "import", "--drive", "d"], env, input=MASTER + "\n"))
+    assert error["message"] == "no account is given"
+
+
+@pytest.mark.usefixtures("terminal")
+def test_import_takes_the_handed_account_when_owner_is_absent(
+    env: dict[str, str | None], tmp_path: Path
+) -> None:
+    env["HIPPIUS_EXT_ACCOUNT"] = SS58
+    args = ["key", "import", "--drive", "d", "--phrase-file", str(phrase_file(tmp_path))]
+    doc = document_of(invoke(args, env))
+    assert doc["imported"][0]["account_ss58"] == SS58
+
+
+@pytest.mark.usefixtures("terminal")
+def test_import_accepts_an_owner_equal_to_the_handed_account(
+    env: dict[str, str | None], tmp_path: Path
+) -> None:
+    env["HIPPIUS_EXT_ACCOUNT"] = f" {SS58} "
+    args = ["key", "import", "--drive", "d", "--owner", SS58]
+    doc = document_of(invoke([*args, "--phrase-file", str(phrase_file(tmp_path))], env))
+    assert doc["imported"][0]["account_ss58"] == SS58
+
+
+@pytest.mark.usefixtures("terminal")
+def test_import_refuses_an_owner_other_than_the_handed_account(
+    env: dict[str, str | None], tmp_path: Path
+) -> None:
+    other = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty"
+    env["HIPPIUS_EXT_ACCOUNT"] = SS58
+    args = ["key", "import", "--drive", "d", "--owner", other]
+    result = invoke([*args, "--phrase-file", str(phrase_file(tmp_path))], env)
+    error = error_of(result)
+    assert (result.exit_code, error["code"]) == (2, "usage")
+    assert error["message"] == f"`--owner` names {other}, but hippius is signed in as {SS58}"
+    assert not store_dir(env).exists()
+
+
+@pytest.mark.usefixtures("terminal")
+def test_import_refuses_a_malformed_handed_account(env: dict[str, str | None]) -> None:
+    env["HIPPIUS_EXT_ACCOUNT"] = "not-an-account"
+    error = error_of(invoke(["key", "import", "--drive", "d"], env, input=MASTER + "\n"))
+    assert (error["code"], error["message"]) == ("usage", "the account is not an SS58 address")
 
 
 @pytest.mark.usefixtures("terminal")
@@ -223,8 +276,8 @@ def test_delete_of_a_drive_not_enrolled_is_not_found(env: dict[str, str | None])
 # --- the store's guards -----------------------------------------------------------------
 
 
-def test_profile_comes_from_hipc_profile(env: dict[str, str | None]) -> None:
-    env["HIPC_PROFILE"] = "work"
+def test_profile_comes_from_the_ext_profile(env: dict[str, str | None]) -> None:
+    env["HIPPIUS_EXT_PROFILE"] = "work"
     enroll(env, LABEL)
     assert "/drive/work/" in document_of(invoke(["key", "list"], env))["items"][0][
         "key_file"
@@ -235,7 +288,7 @@ def test_profile_comes_from_hipc_profile(env: dict[str, str | None]) -> None:
 def test_a_profile_that_could_leave_the_store_is_refused(
     env: dict[str, str | None], name: str
 ) -> None:
-    env["HIPC_PROFILE"] = name
+    env["HIPPIUS_EXT_PROFILE"] = name
     assert error_of(invoke(["key", "list"], env))["code"] == "usage"
 
 
@@ -370,7 +423,7 @@ def test_a_store_that_cannot_be_created_is_refused(
 ) -> None:
     blocker = tmp_path / "file-home"
     blocker.write_text("x")
-    with pytest.raises(HipcError, match="cannot create"):
+    with pytest.raises(ExtError, match="cannot create"):
         keystore.write(
             blocker / "drive" / "p", keystore.DriveKey(LABEL, kdf.folder_hash(LABEL), SS58, "x")
         )
@@ -383,7 +436,7 @@ def test_a_store_that_cannot_be_written_is_refused(tmp_path: Path) -> None:
     root.parent.chmod(0o700)
     root.chmod(0o500)
     try:
-        with pytest.raises(HipcError, match="cannot write"):
+        with pytest.raises(ExtError, match="cannot write"):
             keystore.write(root, keystore.DriveKey(LABEL, kdf.folder_hash(LABEL), SS58, "x"))
     finally:
         root.chmod(0o700)
@@ -404,7 +457,7 @@ def test_a_failed_write_leaves_no_temporary_file(
 
 
 def test_an_unreadable_store_entry_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(HipcError, match="cannot read"):
+    with pytest.raises(ExtError, match="cannot read"):
         keystore.read(tmp_path / "missing" / "x.key")
 
 
@@ -417,5 +470,5 @@ def test_other_files_in_the_store_are_ignored(env: dict[str, str | None], enroll
 def test_a_missing_key_file_open_is_usage(tmp_path: Path) -> None:
     root = tmp_path / "s"
     root.mkdir(mode=0o700)
-    with pytest.raises(HipcError, match="cannot open"):
+    with pytest.raises(ExtError, match="cannot open"):
         keystore.read(root / "0000000000000000.key")

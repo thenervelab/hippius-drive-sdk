@@ -14,11 +14,11 @@ import respx
 
 from hippius_drive import errors
 from hippius_drive.client import FileOps
-from hippius_drive.hipc import env as hipc_env
-from hippius_drive.hipc import failure
-from hippius_drive.hipc.cli import _read_phrase
-from hippius_drive.hipc.state import Run
-from tests.hipc.conftest import (
+from hippius_drive.ext import env as ext_env
+from hippius_drive.ext import failure
+from hippius_drive.ext.cli import _read_phrase
+from hippius_drive.ext.state import Run
+from tests.ext.conftest import (
     BASE,
     FOLDER,
     MASTER,
@@ -97,7 +97,7 @@ def test_a_local_failure_before_any_write_keeps_exit_2(
     def unreadable(*_args: Any) -> Any:
         raise PermissionError(13, "Permission denied", "a.txt")
 
-    monkeypatch.setattr("hippius_drive.cli._list_remote", unreadable)
+    monkeypatch.setattr("hippius_drive.ext.paths.list_remote", unreadable)
     result = invoke(["files", "upload", str(tree(tmp_path, "a.txt")), "w", "--recursive"], env)
     error = error_of(result)
     assert (result.exit_code, error["code"], error["side_effects"]) == (2, "usage", "none")
@@ -165,7 +165,7 @@ def test_an_upload_whose_only_file_raced_says_none(
 def test_files_create_failing_after_a_batch_is_partial(
     env: dict[str, str | None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("hippius_drive.hipc.cli.MAX_FOLDER_ENTRIES_BATCH", 1)
+    monkeypatch.setattr("hippius_drive.ext.cli.MAX_FOLDER_ENTRIES_BATCH", 1)
     respx.post(f"{BASE}/register_folder_entries").mock(
         side_effect=[OK, httpx.Response(503, json={"Error": {"error": "down", "message": "m"}})]
     )
@@ -189,7 +189,7 @@ def test_files_create_failing_first_keeps_its_code(env: dict[str, str | None]) -
 def test_delete_many_interrupted_after_a_batch_is_partial(
     env: dict[str, str | None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("hippius_drive.hipc.cli.MAX_BATCH_DELETE", 1)
+    monkeypatch.setattr("hippius_drive.ext.cli.MAX_BATCH_DELETE", 1)
     answers = iter([httpx.Response(200, json={"Success": {"deleted": []}})])
 
     def answer(_request: httpx.Request) -> httpx.Response:
@@ -204,7 +204,7 @@ def test_delete_many_interrupted_after_a_batch_is_partial(
 
 
 def run_state(written: int = 0) -> Run:
-    return Run(flags=hipc_env.Globals(), json=True, environ={}, written=written)
+    return Run(flags=ext_env.Globals(), json=True, environ={}, written=written)
 
 
 @pytest.mark.parametrize(
@@ -229,8 +229,8 @@ def test_after_a_write_a_drive_failure_keeps_its_code() -> None:
     assert (error.code, error.side_effects) == ("internal", "partial")
 
 
-def test_a_hipc_error_after_a_write_is_left_as_it_is() -> None:
-    error = failure.HipcError("conflict", "x")
+def test_an_ext_error_after_a_write_is_left_as_it_is() -> None:
+    error = failure.ExtError("conflict", "x")
     assert run_state(written=1).error_for(error) is error
 
 
@@ -242,7 +242,7 @@ def test_an_interrupt_with_no_prompt_open_says_so() -> None:
 def test_a_phrase_prompt_closed_unanswered_is_usage(
     env: dict[str, str | None], monkeypatch: pytest.MonkeyPatch, answer: str
 ) -> None:
-    monkeypatch.setattr("hippius_drive.hipc.cli._require_terminal", lambda _run: None)
+    monkeypatch.setattr("hippius_drive.ext.cli._require_terminal", lambda _run: None)
     if answer:
         monkeypatch.setattr("click.prompt", _interrupt)
     args = ["--output", "text", "key", "import", "--drive", "d", "--owner", SS58]
@@ -260,7 +260,7 @@ def _interrupt(*_args: Any, **_kwargs: Any) -> str:
 def test_a_confirmation_closed_or_declined_sends_nothing(
     env: dict[str, str | None], monkeypatch: pytest.MonkeyPatch, answer: str
 ) -> None:
-    monkeypatch.setattr("hippius_drive.hipc.state.Run.can_prompt", lambda _self: True)
+    monkeypatch.setattr("hippius_drive.ext.state.Run.can_prompt", lambda _self: True)
     result = invoke(["--output", "text", "files", "delete", "w/a.txt"], env, input=answer)
     assert result.exit_code == 2
     assert "error: the prompt to delete" in result.stderr
@@ -287,7 +287,7 @@ def test_an_http_server_url_is_usage(env: dict[str, str | None]) -> None:
 def test_import_refuses_a_phrase_file_on_stdin(
     env: dict[str, str | None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("hippius_drive.hipc.cli._require_terminal", lambda _run: None)
+    monkeypatch.setattr("hippius_drive.ext.cli._require_terminal", lambda _run: None)
     error = error_of(
         invoke(["key", "import", "--drive", "d", "--owner", SS58, "--phrase-file", "-"], env)
     )
@@ -311,9 +311,9 @@ def test_both_spellings_of_the_phrase_are_scrubbed(tmp_path: Path) -> None:
 def handoff(env: dict[str, str | None], **extra: str | None) -> dict[str, str | None]:
     env.update(
         {
-            "HIPC_HANDOFF": "1",
-            "HIPC_CONTRACT": "1",
-            "HIPC_VERSION": "0.29.0",
+            "HIPPIUS_EXT_HANDOFF": "1",
+            "HIPPIUS_EXT_CONTRACT": "1",
+            "HIPPIUS_EXT_VERSION": "0.31.0",
             "HIPPIUS_TOKEN_ORIGIN": "https://api.hippius.com",
             "HIPPIUS_SERVER_URL": None,
         }
@@ -338,10 +338,10 @@ def test_handoff_without_a_token_asks_the_user_to_log_in(env: dict[str, str | No
 
 @pytest.mark.usefixtures("enrolled")
 @respx.mock
-def test_a_refused_token_under_handoff_names_the_hipc_login(
+def test_a_refused_token_under_handoff_names_the_hippius_login(
     env: dict[str, str | None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("hippius_drive.hipc.state.Run.server_url", lambda _self: BASE)
+    monkeypatch.setattr("hippius_drive.ext.state.Run.server_url", lambda _self: BASE)
     respx.get(f"{BASE}/browse/{SS58}/{FOLDER}").mock(
         return_value=httpx.Response(401, json={"Error": {"error": "unauthorized", "message": "m"}})
     )
@@ -377,7 +377,7 @@ def test_every_store_level_is_checked(
 
 
 @POSIX_ONLY
-def test_hipc_directory_may_be_readable_by_others(
+def test_hippius_directory_may_be_readable_by_others(
     env: dict[str, str | None], enrolled: Path
 ) -> None:
     enrolled.parents[2].chmod(0o755)
@@ -386,13 +386,13 @@ def test_hipc_directory_may_be_readable_by_others(
 
 @pytest.mark.parametrize("name", ["CON", "nul", "Com1", "lpt9.txt", "aux.x", "work."])
 def test_windows_reserved_profile_names_are_refused(env: dict[str, str | None], name: str) -> None:
-    env["HIPC_PROFILE"] = name
+    env["HIPPIUS_EXT_PROFILE"] = name
     assert error_of(invoke(["key", "list"], env))["code"] == "usage"
 
 
 @pytest.mark.parametrize("name", ["console", "com10", "default", "a.b"])
 def test_ordinary_profile_names_are_kept(env: dict[str, str | None], name: str) -> None:
-    env["HIPC_PROFILE"] = name
+    env["HIPPIUS_EXT_PROFILE"] = name
     assert invoke(["key", "list"], env).exit_code == 0
 
 
@@ -401,16 +401,17 @@ def test_ordinary_profile_names_are_kept(env: dict[str, str | None], name: str) 
 
 def test_a_group_with_no_command_says_which(env: dict[str, str | None]) -> None:
     error = error_of(invoke(["files"], env))
-    assert error["message"] == "`hipc-drive files` needs a command"
-    assert error["hint"] == "run `hipc-drive files --help`"
+    assert error["message"] == "`hippius-drive files` needs a command"
+    assert error["hint"] == "run `hippius-drive files --help`"
 
 
 def test_a_missing_option_is_named(env: dict[str, str | None]) -> None:
     error = error_of(invoke(["key", "delete"], env))
-    assert error["message"] == "`hipc-drive key delete` needs `--drive`"
+    assert error["message"] == "`hippius-drive key delete` needs `--drive`"
 
 
 def test_a_missing_argument_is_named(env: dict[str, str | None]) -> None:
     assert (
-        error_of(invoke(["files", "get"], env))["message"] == "`hipc-drive files get` needs `PATH`"
+        error_of(invoke(["files", "get"], env))["message"]
+        == "`hippius-drive files get` needs `PATH`"
     )

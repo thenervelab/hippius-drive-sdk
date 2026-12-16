@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "hippius-drive"
 dynamic = ["version"]
-description = "Python SDK and CLI for Hippius Drive (HCFS): end-to-end encrypted file storage"
+description = "Python SDK for Hippius Drive (HCFS), end-to-end encrypted file storage, and its hippius-drive command"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -21,7 +21,6 @@ dependencies = [
   "argon2-cffi==25.1.0",
   "pydantic==2.13.5",
   "click==8.5.0",
-  "tomli==2.4.1; python_version < '3.11'",
 ]
 classifiers = [
   "Development Status :: 3 - Alpha",
@@ -45,8 +44,7 @@ login = [
 ]
 
 [project.scripts]
-hippius-drive = "hippius_drive.cli:run"
-hipc-drive = "hippius_drive.hipc.cli:run"
+hippius-drive = "hippius_drive.ext.cli:run"
 
 [project.urls]
 Source = "https://github.com/thenervelab/hippius-drive-sdk"
@@ -69,9 +67,10 @@ dev = [
   "coincurve==21.0.0",
   "pycryptodome==4.1.0",
 ]
-# The frozen `hipc-drive` release binary (packaging/hipc-drive.spec). Pinned with its
-# hook collection so a rebuild of a tag bundles the same modules; release.yml installs
-# only this group (no extra) on the build runners.
+# The frozen `hippius-drive` release binary (packaging/hippius-drive.spec). Pinned with its
+# hook collection so a rebuild of a tag bundles the same modules. release.yml's binary
+# jobs install the runtime dependencies plus this group (`--no-default-groups --group
+# freeze`): no `dev` group and no `login` extra. CI's `--all-groups` installs it too.
 freeze = [
   "pyinstaller==6.22.3",
   "pyinstaller-hooks-contrib==2026.11",
@@ -99,7 +98,7 @@ include = [
 # quarterly audit. The floor sits just under where the suite actually is:
 # tight enough to catch erosion, loose enough that one new branch does not
 # fail the build before its test lands in the same commit.
-addopts = "-q -m 'not e2e' --cov=hippius_drive --cov-branch --cov-report=term-missing --cov-fail-under=98"
+addopts = "-q -m 'not e2e' --cov=hippius_drive --cov-branch --cov-report=term-missing --cov-fail-under=99"
 testpaths = ["tests"]
 markers = ["e2e: hits the live Hippius service; needs HIPPIUS_TEST_TOKEN"]
 filterwarnings = ["error"]
@@ -124,8 +123,7 @@ convention = "google"
 # A click command's parameters are its user-facing flags, not an internal call
 # surface, and click passes every one by keyword. The argument-count rules
 # guard against wide internal APIs, which is not what these are.
-"hippius_drive/cli.py" = ["PLR0913", "PLR0917"]
-"hippius_drive/hipc/cli.py" = ["PLR0913", "PLR0917"]
+"hippius_drive/ext/cli.py" = ["PLR0913", "PLR0917"]
 
 [tool.ruff.lint.pylint]
 max-args = 5

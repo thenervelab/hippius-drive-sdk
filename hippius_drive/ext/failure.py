@@ -25,8 +25,8 @@ ERRORS: tuple[tuple[str, int, str, str | None], ...] = (
     (
         "extension_incompatible",
         2,
-        "hipc-drive and hippius do not speak the same contract version; the hint names the "
-        "`brew upgrade` that fixes it",
+        "hippius-drive and hippius do not speak the same contract version, or hippius is "
+        "older than min_host; the hint names `hippius drive install`",
         None,
     ),
     ("auth", 1, "401, or no token is configured", None),
@@ -39,9 +39,14 @@ ERRORS: tuple[tuple[str, int, str, str | None], ...] = (
     ("timeout", 1, "the request ran out of time", None),
     ("unavailable", 1, "the connection failed, or 502, 503, or 504", None),
     ("partial_failure", 1, "part of a multi-file command failed; stdout holds what was done", None),
-    ("internal", 1, "500, an answer hipc-drive cannot read, or a file that will not decrypt", None),
+    (
+        "internal",
+        1,
+        "500, an answer hippius-drive cannot read, or a file that will not decrypt",
+        None,
+    ),
 )
-"""The codes ``hipc-drive`` prints: code, exit, meaning, and the flag that fixes it."""
+"""The codes ``hippius-drive`` prints: code, exit, meaning, and the flag that fixes it."""
 
 EXIT_CODES = {code: exit_code for code, exit_code, _, _ in ERRORS}
 
@@ -63,11 +68,6 @@ def register_secret(value: str | None) -> None:
     """
     if value and len(value.strip()) >= _MIN_SECRET_LEN:
         _SECRETS.add(value.strip())
-
-
-def forget_secrets() -> None:
-    """Drop every registered secret, so one run does not leak into the next (tests)."""
-    _SECRETS.clear()
 
 
 def scrub(text: str) -> str:
@@ -95,7 +95,7 @@ def _scrub_value(value: Any) -> Any:
 
 
 @dataclass
-class HipcError(Exception):
+class ExtError(Exception):
     """A failure, as the error object ``hippius`` prints.
 
     Attributes:
@@ -150,7 +150,7 @@ class HipcError(Exception):
         }
 
 
-def usage(message: str, hint: str | None = None) -> HipcError:
+def usage(message: str, hint: str | None = None) -> ExtError:
     """A ``usage`` error: the invocation has to change.
 
     Args:
@@ -160,14 +160,14 @@ def usage(message: str, hint: str | None = None) -> HipcError:
     Returns:
         The error.
     """
-    return HipcError("usage", message, hint=hint)
+    return ExtError("usage", message, hint=hint)
 
 
 LOGIN_HINT = "ask the user to run `hippius auth login --extension drive --paste`"
 """The fix for a missing or refused token when ``hippius`` handed it over: the user's call."""
 
 
-def from_drive_error(exc: errors.DriveError, *, wrote: bool, handoff: bool = False) -> HipcError:
+def from_drive_error(exc: errors.DriveError, *, wrote: bool, handoff: bool = False) -> ExtError:
     """Map an SDK exception to the error object.
 
     Args:
@@ -184,7 +184,7 @@ def from_drive_error(exc: errors.DriveError, *, wrote: bool, handoff: bool = Fal
     code, hint = _code_and_hint(exc, handoff)
     partial = wrote
     retry_after = exc.retry_after if isinstance(exc, errors.RateLimited) else None
-    return HipcError(
+    return ExtError(
         code,
         _message(exc),
         hint=hint,
@@ -208,7 +208,7 @@ def _code_and_hint(  # noqa: PLR0911 - a table
     if isinstance(exc, errors.Forbidden):
         return "permission", (
             "the token must belong to the account the drive's key file names; "
-            "run `hipc-drive key status` to see that account"
+            "run `hippius-drive key status` to see that account"
         )
     if isinstance(exc, errors.NotFound):
         return "not_found", None

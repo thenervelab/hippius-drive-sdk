@@ -4,8 +4,8 @@
 # build machine's Python or site-packages fails here rather than on a user's machine.
 #
 # Checks, all offline:
-# - `--help` exits 0 and names hipc-drive;
-# - `__hipc metadata` prints contract 1, name drive and the release version, with no
+# - `--help` exits 0 and names hippius-drive;
+# - `__hippius metadata` prints contract 1, name drive and the release version, with no
 #   network or credentials;
 # - `files list`, with a key file
 #   written here for the public BIP-39 test phrase, against https://127.0.0.1:9 (nothing
@@ -28,12 +28,12 @@ tarball="$1"
 version="$2"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 
-work="$(mktemp -d "${TMPDIR:-/tmp}/hipc-drive-smoke.XXXXXX")"
+work="$(mktemp -d "${TMPDIR:-/tmp}/hippius-drive-smoke.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 tar -xzf "$tarball" -C "$work"
 top="$(basename "$tarball" .tar.gz)"
-exe="$work/$top/hipc-drive"
-[[ -x "$exe" ]] || die "$tarball has no $top/hipc-drive"
+exe="$work/$top/hippius-drive"
+[[ -x "$exe" ]] || die "$tarball has no $top/hippius-drive"
 
 # The empty HOME also proves --help and metadata read no config or key file.
 run() {
@@ -42,24 +42,25 @@ run() {
 mkdir -p "$work/home"
 
 help="$(run --help)" || die "--help exited non-zero"
-grep -q 'hipc-drive' <<<"$help" || die "--help does not name hipc-drive"
+grep -q 'hippius-drive' <<<"$help" || die "--help does not name hippius-drive"
 echo "smoke: --help ok"
 
 # The all-"abandon" phrase is the published BIP-39 test vector; it holds no account.
 phrase="abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
-grep -Eq '^ENTRY = "hippius_drive\.hipc\.cli:' "$root/packaging/hipc-drive.spec" ||
-  die "packaging/hipc-drive.spec does not freeze hippius_drive.hipc.cli"
+grep -Eq '^ENTRY = "hippius_drive\.ext\.cli:' "$root/packaging/hippius-drive.spec" ||
+  die "packaging/hippius-drive.spec does not freeze hippius_drive.ext.cli"
 
-meta="$(run __hipc metadata)" || die "__hipc metadata exited non-zero"
-python3 - "$version" "$meta" <<'PY' || die "__hipc metadata is not the contract document"
+meta="$(run __hippius metadata)" || die "__hippius metadata exited non-zero"
+python3 - "$version" "$meta" <<'PY' || die "__hippius metadata is not the contract document"
 import json, sys
 want, doc = sys.argv[1], json.loads(sys.argv[2])
 assert doc["contract"] == 1, doc
 assert doc["name"] == "drive", doc
 assert doc["version"] == want, (doc["version"], want)
+assert doc["min_host"], doc
 PY
-echo "smoke: __hipc metadata ok"
+echo "smoke: __hippius metadata ok"
 
 # A key file as `key import` writes it: 0600 in a 0700 store, named by the folder hash.
 python3 - "$work/home" "$phrase" <<'PY' || die "cannot write the smoke key file"

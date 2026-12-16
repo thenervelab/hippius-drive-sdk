@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from hippius_drive.crypto import kdf
-from hippius_drive.hipc.failure import HipcError, register_secret, usage
+from hippius_drive.ext.failure import ExtError, register_secret, usage
 
 MAX_KEY_FILE = 1024 * 1024
 """A key file is a few hundred bytes; anything past this is not one."""
@@ -82,7 +82,7 @@ class DriveKey:
 
 
 def profile(environ: Mapping[str, str]) -> str:
-    """The ``hippius`` profile the keys belong to: ``HIPC_PROFILE``, else ``default``.
+    """The ``hippius`` profile the keys belong to: ``HIPPIUS_EXT_PROFILE``, else ``default``.
 
     Args:
         environ: The environment.
@@ -91,15 +91,15 @@ def profile(environ: Mapping[str, str]) -> str:
         The profile name.
 
     Raises:
-        HipcError: ``usage`` for a name that could leave the store directory.
+        ExtError: ``usage`` for a name that could leave the store directory.
     """
-    name = environ.get("HIPC_PROFILE", "").strip() or DEFAULT_PROFILE
+    name = environ.get("HIPPIUS_EXT_PROFILE", "").strip() or DEFAULT_PROFILE
     # A Windows device name (CON, NUL, COM1, with any extension) or a trailing dot opens
     # something other than a directory of that name there.
     reserved = name.split(".", 1)[0].upper() in _WINDOWS_RESERVED or name.endswith(".")
     if not _PROFILE.fullmatch(name) or reserved:
         raise usage(
-            "HIPC_PROFILE holds characters a profile name cannot",
+            "HIPPIUS_EXT_PROFILE holds characters a profile name cannot",
             "use letters, digits, `.`, `_` and `-`",
         )
     return name
@@ -127,7 +127,7 @@ def check_account(account: str) -> str:
         The address, trimmed.
 
     Raises:
-        HipcError: ``usage`` otherwise.
+        ExtError: ``usage`` otherwise.
     """
     account = account.strip()
     if not _SS58.fullmatch(account):
@@ -162,7 +162,7 @@ def write(root: Path, key: DriveKey) -> Path:
         The key file.
 
     Raises:
-        HipcError: ``usage`` when the directory is unsafe or cannot be written.
+        ExtError: ``usage`` when the directory is unsafe or cannot be written.
     """
     _ensure_directory(root)
     path = key_path(root, key.label)
@@ -193,7 +193,7 @@ def read(path: Path) -> DriveKey:
         The drive key; its folder key is registered as a secret.
 
     Raises:
-        HipcError: ``usage`` when the file is unsafe or malformed.
+        ExtError: ``usage`` when the file is unsafe or malformed.
     """
     _check_tree(path.parent)
     try:
@@ -263,7 +263,7 @@ def select(root: Path, label: str | None) -> tuple[Path, DriveKey]:
         ``(key file, key)``.
 
     Raises:
-        HipcError: ``usage`` when the drive is not enrolled, or several are and
+        ExtError: ``usage`` when the drive is not enrolled, or several are and
             none was named.
     """
     if label is not None:
@@ -349,7 +349,44 @@ def _check_file(path: Path, info: os.stat_result) -> None:
         raise usage(f"others can read the key file {path}", f"run `chmod 600 {path}`")
 
 
-def missing(label: str) -> HipcError:
+MAX_PHRASE_FILE = 64 * 1024
+"""A phrase file is a line of words; anything past this is not read."""
+
+
+def read_phrase_file(path: Path) -> str:
+    """Read the master phrase from a file, never echoing it.
+
+    The file is opened once, without following a symlink, and judged by what was
+    opened: it must be a regular file, and on POSIX one other users cannot read.
+
+    Args:
+        path: The phrase file.
+
+    Returns:
+        Its text, stripped.
+
+    Raises:
+        ExtError: ``usage`` when the file cannot be read or is not private.
+    """
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError as exc:
+        # A path that is not there may be the phrase itself, typed where the file name
+        # belongs; only an existing path is named in the error.
+        shown = str(path) if os.path.lexists(path) else "the given path"
+        raise usage(f"cannot read {shown}: {exc.strerror}") from exc
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode):
+        os.close(fd)
+        raise usage(f"{path} is not a regular file")
+    if _POSIX and info.st_mode & 0o077:
+        os.close(fd)
+        raise usage(f"{path} is readable by other users; chmod 600 it first")
+    with os.fdopen(fd, "r", encoding="utf-8") as handle:
+        return handle.read(MAX_PHRASE_FILE).strip()
+
+
+def missing(label: str) -> ExtError:
     """The error for a ``key delete`` of a drive that is not enrolled.
 
     Args:
@@ -358,6 +395,6 @@ def missing(label: str) -> HipcError:
     Returns:
         A ``not_found`` error.
     """
-    return HipcError(
-        "not_found", f"no key for the drive `{label}`", hint="run `hipc-drive key list`"
+    return ExtError(
+        "not_found", f"no key for the drive `{label}`", hint="run `hippius-drive key list`"
     )

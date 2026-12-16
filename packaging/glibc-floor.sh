@@ -18,7 +18,7 @@ command -v objdump >/dev/null || {
 }
 
 floor="$(
-  find "$bundle" -type f \( -name '*.so' -o -name '*.so.*' -o -name hipc-drive \) -print0 |
+  find "$bundle" -type f \( -name '*.so' -o -name '*.so.*' -o -name hippius-drive \) -print0 |
     xargs -0 objdump -T 2>/dev/null |
     grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -uV | tail -n 1 || true
 )"

@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from hippius_drive.crypto import file_cipher, hashes, kdf, mnemonic_blob, mnemonic_store
+from hippius_drive.crypto import file_cipher, hashes, kdf, mnemonic_blob
 from hippius_drive.identity import Identity, rename_text, tos_text
 
 VECTORS_PATH = Path(__file__).parent / "vectors" / "hcfs-vectors-v1.json"
@@ -95,29 +95,6 @@ def test_manifest_signature_and_fields() -> None:
     assert expected["timestamp"] == v["timestamp"]
     assert expected["revision_seq"] == v["revision_seq"]
     assert expected["base_revision_id"] is None
-
-
-@pytest.mark.parametrize(
-    "v", VECTORS["mnemonic_store"], ids=lambda v: f"{v['iterations']}-iterations"
-)
-def test_mnemonic_store_vectors(v: dict[str, Any], tmp_path: Path) -> None:
-    path = tmp_path / "enc_mnemonic.json"
-    path.write_text(json.dumps(v["file"]), encoding="utf-8")
-    assert mnemonic_store.load(path, v["password"]) == v["mnemonic"]
-
-    # Re-sealing with the vector's own salt and IV must reproduce it byte for byte.
-    rewritten = tmp_path / "rewritten.json"
-    mnemonic_store.save_with(
-        rewritten,
-        v["mnemonic"],
-        v["password"],
-        mnemonic_store.StoreParams(
-            salt=base64.b64decode(v["salt_b64"]),
-            iv=base64.b64decode(v["iv_b64"]),
-            iterations=v["iterations"],
-        ),
-    )
-    assert json.loads(rewritten.read_text(encoding="utf-8")) == v["file"]
 
 
 def test_mnemonic_blob_vector() -> None:

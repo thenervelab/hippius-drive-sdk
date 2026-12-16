@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.hipc.conftest import (
+from tests.ext.conftest import (
     LABEL,
     MASTER,
     SS58,
@@ -21,13 +21,13 @@ LOGIN = "ask the user to run `hippius auth login --extension drive --paste`"
 
 
 def handed(env: dict[str, str | None], *, token: bool) -> dict[str, str | None]:
-    """The environment ``hippius`` 0.29.0 sets; with no slot token it sets no token variable."""
+    """The environment ``hippius`` 0.31.0 sets; with no slot token it sets no token variable."""
     env.update(
         {
-            "HIPC_HANDOFF": "1",
-            "HIPC_CONTRACT": "1",
-            "HIPC_VERSION": "0.29.0",
-            "HIPC_PROFILE": "default",
+            "HIPPIUS_EXT_HANDOFF": "1",
+            "HIPPIUS_EXT_CONTRACT": "1",
+            "HIPPIUS_EXT_VERSION": "0.31.0",
+            "HIPPIUS_EXT_PROFILE": "default",
             "HIPPIUS_SERVER_URL": None,
             "HIPPIUS_TOKEN": TOKEN if token else None,
             "HIPPIUS_TOKEN_ORIGIN": "https://api.hippius.com" if token else None,
@@ -86,7 +86,7 @@ def test_leaves_that_need_no_token_run_without_one(
         document_of(invoke(args, env))
     for args in (["--help"], ["files", "list", "--help"], ["key", "import", "--help"]):
         assert invoke(args, env).exit_code == 0
-    for args in (["__hipc", "metadata"], ["__hipc", "schema"]):
+    for args in (["__hippius", "metadata"], ["__hippius", "schema"]):
         document_of(invoke(args, env))
     document_of(invoke(["key", "delete", "--drive", LABEL, "--yes"], env))
     assert document_of(invoke(["key", "list"], env)) == {"items": [], "next_page_token": None}
@@ -118,7 +118,7 @@ def test_an_empty_handed_token_is_no_token(env: dict[str, str | None], variable:
 def test_key_import_runs_without_a_token(
     env: dict[str, str | None], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("hippius_drive.hipc.cli._require_terminal", lambda _run: None)
+    monkeypatch.setattr("hippius_drive.ext.cli._require_terminal", lambda _run: None)
     env = handed(env, token=False)
     phrase = tmp_path / "phrase.txt"
     phrase.write_text(MASTER + "\n")
@@ -206,7 +206,7 @@ def test_no_input_and_quiet_are_accepted_by_every_leaf(
     """Even where there is nothing to ask or to quieten, the flags are no-ops, not errors."""
     env = handed(env, token=False)
     extra = ["--no-input", "--quiet"]
-    lines = [*tokenless(tmp_path), ["__hipc", "metadata"], ["__hipc", "schema"]]
+    lines = [*tokenless(tmp_path), ["__hippius", "metadata"], ["__hippius", "schema"]]
     for args in lines:
         line = [*extra, *args] if where == "before" else [*args, *extra]
         assert invoke(line, env).exit_code == 0, line

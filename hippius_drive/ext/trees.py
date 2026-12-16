@@ -1,10 +1,8 @@
 """``files upload --recursive`` and ``files download --recursive``.
 
-The walking, path checks and listing come from ``hippius_drive.cli``, so the
-two commands refuse the same names and place the same rows as
-``hippius-drive put -r`` and ``get -r``. What differs is the reporting: one
-document on stdout instead of a line per file, and ``partial_failure`` (exit 1,
-with that document) instead of exit 3 when some files were left alone.
+The walking, path checks and listing are in :mod:`hippius_drive.ext.paths`. Each command
+prints one document on stdout, and ``partial_failure`` (exit 1, with that document) when
+some files were left alone.
 """
 
 from __future__ import annotations
@@ -12,12 +10,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from hippius_drive import cli as legacy
 from hippius_drive import errors
 from hippius_drive.client import Client
 from hippius_drive.crypto import hashes
-from hippius_drive.hipc.failure import HipcError, usage
-from hippius_drive.hipc.state import Run, TextLines, drive_path
+from hippius_drive.ext import paths
+from hippius_drive.ext.failure import ExtError, usage
+from hippius_drive.ext.revisions import RaceLostError, overwrite
+from hippius_drive.ext.state import Run, TextLines, drive_path
 from hippius_drive.models import MAX_FOLDER_ENTRIES_BATCH, RemoteFileEntry
 
 _SHOWN_EXISTING = 100
@@ -40,7 +39,7 @@ def upload(run: Run, local: Path, remote: str, *, overwrite: bool, drive: str | 
     if not local.is_dir():
         raise usage(f"`{local}` is a file", "drop `--recursive` to upload one file")
     prefix = _prefix(remote)
-    tree = legacy._walk_tree(local, prefix)
+    tree = paths.walk_tree(local, prefix)
     for path, _ in tree.skipped:
         run.note(f"skipped {path} (not a regular file or directory)")
     if run.flags.dry_run:
@@ -51,7 +50,7 @@ def upload(run: Run, local: Path, remote: str, *, overwrite: bool, drive: str | 
         run.confirm(f"upload `{local}` to `{prefix or '/'}`, replacing the files that exist there")
     report = _send_tree(run, tree, (prefix, overwrite), drive)
     if report["refused"]:
-        cause = HipcError("conflict", f"{len(report['refused'])} files changed while uploading")
+        cause = ExtError("conflict", f"{len(report['refused'])} files changed while uploading")
         raise partial(run, report, cause, upload_lines)
     run.emit(report, upload_lines)
 
@@ -72,11 +71,11 @@ def _send_tree(run: Run, tree: Any, where: tuple[str, bool], drive: str | None) 
         "refused": [],
     }
     with run.client(drive) as client:
-        listing = legacy._list_remote(client, prefix)
+        listing = paths.list_remote(client, prefix)
         plan = [(path, target, _current(client, listing, target)) for path, target in tree.files]
         taken = [target for _, target, current in plan if current is not None]
         if taken and not overwrite:
-            raise HipcError(
+            raise ExtError(
                 "conflict",
                 f"{len(taken)} files already exist under `{prefix or '/'}`",
                 hint="pass `--overwrite --yes` to replace them",
@@ -133,8 +132,8 @@ def _upload_one(
             if current is None:
                 client.files.put(local, target)
             else:
-                legacy._overwrite(client, local, target, current)
-    except (errors.Conflict, legacy.ConflictExit):
+                overwrite(client, local, target, current)
+    except (errors.Conflict, RaceLostError):
         report["refused"].append({"path": target, "reason": "changed since it was listed"})
         return
     entry = {"path": target, "file_id": client.files.file_id(target), "replaced": bool(current)}
@@ -165,10 +164,10 @@ def download(run: Run, remote: str, dest: Path, drive: str | None) -> None:
         run.plan([{"action": "download", "path": prefix, "local": str(dest), "recursive": True}])
         return
     with run.client(drive) as client:
-        listed = legacy._list_remote(client, prefix).by_path
+        listed = paths.list_remote(client, prefix).by_path
         if not listed:
-            raise HipcError("not_found", f"no files under `{prefix or '/'}`")
-        refused = legacy._unwritable(listed, prefix)
+            raise ExtError("not_found", f"no files under `{prefix or '/'}`")
+        refused = paths.unwritable(listed, prefix)
         report: dict[str, Any] = {
             "downloaded": [],
             "refused": [{"path": p, "reason": r} for p, r in sorted(refused.items())],
@@ -180,7 +179,7 @@ def download(run: Run, remote: str, dest: Path, drive: str | None) -> None:
                 raise partial(run, report, run.cause_of(exc), download_lines) from exc
             raise
     if report["refused"]:
-        cause = HipcError("usage", f"{len(refused)} files cannot be written on this disk")
+        cause = ExtError("usage", f"{len(refused)} files cannot be written on this disk")
         raise partial(run, report, cause, download_lines)
     run.emit(report, download_lines)
 
@@ -196,14 +195,14 @@ def _download_all(
     for path, entry in sorted(listed.items()):
         if path in refused:
             continue
-        out = legacy._inside(root, legacy._below(prefix, path))
+        out = paths.inside(root, paths.below(prefix, path))
         info = client.files.get(entry.file_id, out)
         report["downloaded"].append(
             {"path": path, "local": str(out), "size_bytes": info.size_bytes}
         )
 
 
-def partial(run: Run, report: dict[str, Any], cause: HipcError, lines: TextLines) -> HipcError:
+def partial(run: Run, report: dict[str, Any], cause: ExtError, lines: TextLines) -> ExtError:
     """Print what was done, and return the ``partial_failure`` that says what was not.
 
     ``side_effects`` is ``partial`` when a write may have landed in this run, and
@@ -219,7 +218,7 @@ def partial(run: Run, report: dict[str, Any], cause: HipcError, lines: TextLines
         The error to raise.
     """
     run.emit(report, lines)
-    return HipcError(
+    return ExtError(
         "partial_failure",
         f"part of the command failed: {cause.message}",
         hint="stdout holds what was done; check it before running the command again",

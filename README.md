@@ -1,6 +1,8 @@
 # hippius-drive
 
-Python SDK and CLI for Hippius Drive (HCFS), an end-to-end encrypted file store.
+Python SDK for Hippius Drive (HCFS), an end-to-end encrypted file store, and
+`hippius-drive`, the Drive extension of the [`hippius`](https://github.com/thenervelab/hippius-cli)
+command line.
 Files are encrypted and signed on your machine; the server only ever holds
 ciphertext and cannot read your data.
 
@@ -8,12 +10,19 @@ Pure Python — no Rust toolchain, no compiled extension, and the crypto is
 readable in this repository rather than shipped as a binary. (The optional
 `login` extra adds native signing wheels; the core install never imports them.)
 
-It is not published on PyPI. Install from this repository:
+It is not on PyPI yet. The release workflow has a PyPI publish job (trusted
+publishing), which works once the repository owner adds a pending publisher on PyPI
+for `hippius-drive`: owner `thenervelab`, repository `hippius-drive-sdk`, workflow
+`release.yml`, environment `pypi`. Until then, install from this repository:
 
 ```bash
 pip install "git+https://github.com/thenervelab/hippius-drive-sdk"
 pip install "hippius-drive[login] @ git+https://github.com/thenervelab/hippius-drive-sdk"   # plus access-key sign-in
 ```
+
+To use Drive from the command line, install `hippius` and run `hippius drive install`:
+it fetches the signed `hippius-drive` binary from this repository's GitHub releases.
+The Python package installs the same command as a console script.
 
 Python 3.10 to 3.13.
 
@@ -21,8 +30,8 @@ Python 3.10 to 3.13.
 
 You need an API token and the account address it belongs to, from the
 [Hippius console](https://console.hippius.com), or, for an access-key account,
-from `hippius_drive.auth.login(access_key)` / `hippius-drive auth login` with
-no browser (install with the `login` extra, see above). You also need a recovery
+from `hippius_drive.auth.login(access_key)` with no browser (install with the
+`login` extra, see above). You also need a recovery
 phrase, which the SDK can generate for you and which never leaves your machine.
 
 ```python
@@ -43,8 +52,8 @@ put the same bytes on the wire; the clients still differ in region selection
 and in how a float timeout applies to request-body writes.
 
 See [docs/quickstart.md](docs/quickstart.md) for the full walkthrough, and
-[docs/cli.md](docs/cli.md) for the `hippius-drive` command line, and for
-`hipc-drive`, the same files in the grammar of `hippius` (`hippius drive files ...`).
+[docs/cli.md](docs/cli.md) for `hippius-drive`, the command behind
+`hippius drive files ...` and `hippius drive key ...`.
 
 **Agents:** read [AGENTS.md](AGENTS.md). It is the instruction set for using
 this SDK and for changing this repository. Point an agent at that file.
@@ -77,12 +86,15 @@ Listing endpoints are paged by the server: `browse` and `search` return at most
 `has_more`, never on `total_count`. A search term shorter than 3 characters
 returns no hits by server policy: an empty page, not an error.
 
-**Not in v1:** the two-way sync engine of the desktop app (the CLI has a
-one-way `sync`, see [docs/cli.md](docs/cli.md#directories)), recovery bindings, mnemonic-blob server
-endpoints, admin endpoints, and S3-gateway variants. The `crypto/` module does
-implement both mnemonic-at-rest formats (the desktop `enc_mnemonic.json` and
-the console's Argon2id sealed blob), since the CLI needs the first and
-interoperability needs the second.
+**Not in v1:** the two-way sync engine of the desktop app, recovery bindings,
+mnemonic-blob server endpoints, admin endpoints, and S3-gateway variants. The
+`crypto/` module implements the console's Argon2id sealed mnemonic blob, which
+interoperability needs; it no longer reads or writes the desktop app's
+`enc_mnemonic.json`.
+
+**Not in `hippius-drive` yet:** file and folder shares, invites, joining a shared
+drive, and sync. The SDK has all but sync; the command will gain them as
+`hippius drive` leaves.
 
 ## Security
 

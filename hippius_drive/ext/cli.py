@@ -1,10 +1,10 @@
-"""``hipc-drive``: Drive files and keys in ``hippius``'s grammar (``hippius drive files ...``).
+"""``hippius-drive``: Drive files and keys in ``hippius``'s grammar (``hippius drive files ...``).
 
 The dialect is ``hippius``'s (TENETS.md sections 2 to 5 and 9): resource then
 verb, a JSON document per success, one JSON error object per failure, exit
 codes 0, 1 and 2, ``--yes`` before a delete or an overwrite, and ``--dry-run``
-that sends nothing. The extension contract it speaks is v1: ``__hipc
-metadata`` and ``__hipc schema`` describe it to ``hippius`` without the network.
+that sends nothing. The extension contract it speaks is v1: ``__hippius
+metadata`` and ``__hippius schema`` describe it to ``hippius`` without the network.
 """
 
 from __future__ import annotations
@@ -18,19 +18,20 @@ from typing import Any, NoReturn
 
 import click
 
-from hippius_drive import __version__, _config, errors
-from hippius_drive import cli as legacy
+from hippius_drive import __version__, errors
 from hippius_drive.client import Client
 from hippius_drive.crypto import hashes, kdf
-from hippius_drive.hipc import env as hipc_env
-from hippius_drive.hipc import keystore, schema, trees
-from hippius_drive.hipc.failure import (
-    HipcError,
+from hippius_drive.ext import env as ext_env
+from hippius_drive.ext import keystore, schema, trees
+from hippius_drive.ext.failure import (
+    ExtError,
     register_secret,
     usage,
 )
-from hippius_drive.hipc.schema import Leaf
-from hippius_drive.hipc.state import Run, drive_path
+from hippius_drive.ext.paths import FILE_ID_HEX_LEN
+from hippius_drive.ext.revisions import RaceLostError, names_a_revision, overwrite
+from hippius_drive.ext.schema import Leaf
+from hippius_drive.ext.state import Run, drive_path
 from hippius_drive.models import (
     MAX_BATCH_DELETE,
     MAX_FOLDER_ENTRIES_BATCH,
@@ -44,7 +45,7 @@ from hippius_drive.models import (
 )
 
 NAME = "drive"
-BINARY = "hipc-drive"
+BINARY = "hippius-drive"
 GROUPS = ("files", "key")
 ABOUT = "Hippius Drive files, end-to-end encrypted on this machine, and the keys that open them"
 
@@ -55,7 +56,7 @@ MAX_PAGES = 1000
 """``--all`` stops here with ``internal`` rather than print a list cut short."""
 
 LEAVES: dict[tuple[str, ...], Leaf] = {}
-"""What each leaf does to the server, for ``__hipc schema``. A test keeps it whole."""
+"""What each leaf does to the server, for ``__hippius schema``. A test keeps it whole."""
 
 _EPILOG = (
     "Global flags, anywhere on the line: --output auto|text|json, --json, --yes, "
@@ -87,11 +88,11 @@ class Entry(click.Group):
         """
         del complete_var, standalone_mode, windows_expand_args, extra
         environ = dict(os.environ)
-        flags, rest, problem = hipc_env.split_globals(list(sys.argv[1:] if args is None else args))
-        run = Run(flags=flags, json=hipc_env.json_mode(flags, environ), environ=environ)
+        flags, rest, problem = ext_env.split_globals(list(sys.argv[1:] if args is None else args))
+        run = Run(flags=flags, json=ext_env.json_mode(flags, environ), environ=environ)
         sys.exit(self._execute(run, rest, problem, prog_name or BINARY))
 
-    def _execute(self, run: Run, rest: list[str], problem: HipcError | None, prog: str) -> int:
+    def _execute(self, run: Run, rest: list[str], problem: ExtError | None, prog: str) -> int:
         try:
             if problem is not None:
                 raise problem
@@ -103,7 +104,7 @@ class Entry(click.Group):
             return _report(run, run.error_for(exc))
 
 
-def _report(run: Run, error: HipcError) -> int:
+def _report(run: Run, error: ExtError) -> int:
     body = error.document()["error"]
     if run.json:
         click.echo(json.dumps(error.document()), err=True)
@@ -174,11 +175,11 @@ def _paged(function: Callable[..., Any]) -> Callable[..., Any]:
 def main(ctx: click.Context) -> None:
     """Hippius Drive files, encrypted on this machine, in hippius's grammar."""
     run: Run = ctx.obj
-    if ctx.invoked_subcommand == "__hipc":
+    if ctx.invoked_subcommand == "__hippius":
         return
-    hipc_env.check_contract(run.environ)
+    ext_env.check_contract(run.environ)
     if run.handoff:
-        hipc_env.check_handoff_server(run.config().server_url, run.environ, _config.CONFIG_PATH)
+        ext_env.check_handoff_server(run.environ)
 
 
 @main.group()
@@ -336,9 +337,9 @@ def _create(run: Run, client: Client, local: Path, remote: str) -> tuple[Any, bo
         with run.write():
             return client.files.put(local, remote), False
     except errors.Conflict as exc:
-        if not legacy._names_a_revision(exc):
+        if not names_a_revision(exc):
             raise
-        raise HipcError(
+        raise ExtError(
             "conflict",
             f"`{remote}` already exists",
             hint="pass `--overwrite --yes` to replace it",
@@ -349,18 +350,16 @@ def _create(run: Run, client: Client, local: Path, remote: str) -> tuple[Any, bo
 def _replace(run: Run, client: Client, local: Path, remote: str) -> tuple[Any, bool]:
     current = client.files.lookup(remote)
     if current is not None and current.file_id != client.files.file_id(remote):
-        raise HipcError(
+        raise ExtError(
             "conflict",
             f"`{remote}` was stored by the desktop app under another id (an NFD name)",
-            hint="replace it from the desktop app, or delete it with `hipc-drive files delete`",
+            hint="replace it from the desktop app, or delete it with `hippius-drive files delete`",
         )
     try:
         with run.write():
-            result, base = legacy._overwrite(client, local, remote, current)
-    except legacy.ConflictExit as exc:
-        raise HipcError(
-            "conflict", exc.format_message(), hint="run the command again", http_status=409
-        ) from exc
+            result, base = overwrite(client, local, remote, current)
+    except RaceLostError as exc:
+        raise ExtError("conflict", str(exc), hint="run the command again", http_status=409) from exc
     return result, base is not None
 
 
@@ -431,7 +430,7 @@ def files_move(run: Run, from_path: str, to_path: str, drive: str | None) -> Non
     if result.failures:
         raise _rename_failure(source, target, result.failures[0].reason)
     if not result.successes:
-        raise HipcError("internal", "the Drive server answered the move with no result")
+        raise ExtError("internal", "the Drive server answered the move with no result")
     moved = result.successes[0]
     document = {
         "from": source,
@@ -443,24 +442,24 @@ def files_move(run: Run, from_path: str, to_path: str, drive: str | None) -> Non
     run.emit(document, _pairs)
 
 
-def _rename_failure(source: str, target: str, reason: str) -> HipcError:
+def _rename_failure(source: str, target: str, reason: str) -> ExtError:
     if reason == "not_found":
         return _no_file(source)
     if reason == "target_exists":
-        return HipcError(
+        return ExtError(
             "conflict",
             f"`{target}` already exists",
-            hint=f"run `hipc-drive files delete {target} --yes` first, or move to another path",
+            hint=f"run `hippius-drive files delete {target} --yes` first, or move to another path",
             details={"reason": reason},
         )
     if reason == "revision_mismatch":
-        return HipcError(
+        return ExtError(
             "conflict",
             f"`{source}` changed while it was being moved",
             hint="run the command again",
             details={"reason": reason},
         )
-    return HipcError(
+    return ExtError(
         "internal",
         f"the Drive server could not move `{source}`",
         retryable=True,
@@ -538,10 +537,10 @@ def _delete_many(run: Run, client: Client, targets: dict[str, str]) -> dict[str,
     return report
 
 
-def _delete_failure(run: Run, report: dict[str, Any]) -> HipcError:
+def _delete_failure(run: Run, report: dict[str, Any]) -> ExtError:
     codes = {row["code"] for row in report["failed"]}
     same = codes if len(codes) == 1 and codes <= {"conflict", "not_found"} else {"validation"}
-    cause = HipcError(
+    cause = ExtError(
         same.pop(),
         f"{len(report['failed'])} files were not deleted",
         details={"failed": report["failed"]},
@@ -612,7 +611,7 @@ def _created_lines(report: dict[str, Any]) -> list[str]:
     "owner",
     metavar="SS58",
     default=None,
-    help="The account that owns the drives; the configured one when omitted.",
+    help="The account that owns the drives; the one hippius signed in with when omitted.",
 )
 @click.pass_obj
 def key_import(
@@ -620,7 +619,7 @@ def key_import(
 ) -> None:
     """Enroll drives from the master phrase, at a terminal only; the phrase is not stored."""
     _require_terminal(run)
-    account = keystore.check_account(owner or _configured_account(run))
+    account = _owner(run, owner)
     root = keystore.directory(run.environ)
     labels = list(dict.fromkeys(label.strip() for label in drives))
     if any(not label for label in labels):
@@ -629,7 +628,7 @@ def key_import(
         if keystore.find(root, label) is not None:
             raise usage(
                 f"the drive `{label}` is already enrolled",
-                f"run `hipc-drive key delete --drive {label} --yes` first",
+                f"run `hippius-drive key delete --drive {label} --yes` first",
             )
     if run.flags.dry_run:
         run.plan(
@@ -659,18 +658,27 @@ def key_import(
     )
 
 
-def _configured_account(run: Run) -> str:
-    account = run.config().account_ss58
-    if not account:
+def _owner(run: Run, owner: str | None) -> str:
+    """``--owner``, else the account ``hippius`` handed over; a mismatch is refused."""
+    handed = ext_env.handed_account(run.environ)
+    given = keystore.check_account(owner) if owner is not None else None
+    account = keystore.check_account(handed) if handed is not None else None
+    if given is not None and account is not None and given != account:
+        raise usage(
+            f"`--owner` names {given}, but hippius is signed in as {account}",
+            "drop `--owner`, or sign hippius in as the account that owns the drives",
+        )
+    chosen = given or account
+    if chosen is None:
         raise usage("no account is given", "pass `--owner SS58`, the account that owns the drives")
-    return account
+    return chosen
 
 
 def _read_phrase(run: Run, phrase_file: Path | None) -> str:
     if phrase_file is None:
         raw = run.ask("Master phrase", hide_input=True)
     else:
-        raw = legacy._read_secret(phrase_file)
+        raw = keystore.read_phrase_file(phrase_file)
     # Both spellings, so a message that echoes either is scrubbed.
     register_secret(raw)
     phrase = " ".join(raw.split())
@@ -686,7 +694,7 @@ def _read_phrase(run: Run, phrase_file: Path | None) -> str:
 
 def _require_terminal(run: Run) -> None:
     """Refuse unless a person is at the terminal: the phrase must never reach a transcript."""
-    person = sys.stdin.isatty() and sys.stderr.isatty() and not hipc_env.automation(run.environ)
+    person = sys.stdin.isatty() and sys.stderr.isatty() and not ext_env.automation(run.environ)
     if not person:
         raise usage(
             "`key import` reads the master phrase, so it runs only at a terminal",
@@ -742,7 +750,7 @@ def _only(root: Path) -> tuple[Path, keystore.DriveKey] | None:
 def _token_present(run: Run) -> bool:
     try:
         run.token()
-    except HipcError:
+    except ExtError:
         return False
     return True
 
@@ -772,7 +780,7 @@ def key_delete(run: Run, drive: str) -> None:
 # --- reserved machine interface ---------------------------------------------------------
 
 
-@main.group("__hipc", hidden=True)
+@main.group("__hippius", hidden=True)
 def reserved() -> None:
     """The machine interface hippius reads: no network, no credentials."""
 
@@ -790,19 +798,37 @@ def reserved_schema() -> None:
 
 
 def metadata() -> dict[str, Any]:
-    """The ``__hipc metadata`` document.
+    """The ``__hippius metadata`` document.
 
     Returns:
         The document.
     """
     return {
-        "contract": hipc_env.CONTRACT,
+        "contract": ext_env.CONTRACT,
         "name": NAME,
         "version": __version__,
-        "min_hipc": hipc_env.MIN_HIPC,
+        "min_host": ext_env.MIN_HOST,
         "groups": list(GROUPS),
         "about": ABOUT,
     }
+
+
+def manifest_json() -> str:
+    """The ``hippius-drive-manifest.json`` release asset, which ``hippius drive install`` reads.
+
+    It lets the installer pick the newest release that speaks its contract without
+    downloading a tarball. ``release.yml`` writes the asset with this function.
+
+    Returns:
+        Compact JSON: ``name``, ``version``, ``contract`` and ``min_host``, in that order.
+    """
+    document = {
+        "name": NAME,
+        "version": __version__,
+        "contract": ext_env.CONTRACT,
+        "min_host": ext_env.MIN_HOST,
+    }
+    return json.dumps(document, separators=(",", ":"))
 
 
 # --- helpers ----------------------------------------------------------------------------
@@ -815,7 +841,7 @@ def _directory(prefix: str) -> str:
 
 def _file_id(target: str) -> str:
     """A 64-character hex id as given, or the id of a path; checked, no network."""
-    if len(target) == legacy.FILE_ID_HEX_LEN and all(c in "0123456789abcdefABCDEF" for c in target):
+    if len(target) == FILE_ID_HEX_LEN and all(c in "0123456789abcdefABCDEF" for c in target):
         return target.lower()
     return hashes.path_hash(drive_path(target)).hex()
 
@@ -850,7 +876,7 @@ def _collect(
         after = str(offset) if more and rows else None
         if not follow_all or after is None:
             return items, after
-    raise HipcError(
+    raise ExtError(
         "internal", f"the list runs past {MAX_PAGES} pages", hint="list a smaller directory"
     )
 
@@ -926,18 +952,18 @@ def _delete_lines(report: dict[str, Any]) -> list[str]:
     return lines + [f"failed   {row['path']}  {row['code']}" for row in report["failed"]]
 
 
-def _no_file(path: str, status: int | None = None) -> HipcError:
+def _no_file(path: str, status: int | None = None) -> ExtError:
     parent = path.rpartition("/")[0]
-    return HipcError(
+    return ExtError(
         "not_found",
         f"no file at `{path}`",
-        hint=f"run `hipc-drive files list {parent}`".rstrip() + " to see what exists",
+        hint=f"run `hippius-drive files list {parent}`".rstrip() + " to see what exists",
         http_status=status,
     )
 
 
 def run() -> NoReturn:
-    """Console-script entry point for ``hipc-drive``."""
+    """Console-script entry point for ``hippius-drive``."""
     main.main()
 
 
