@@ -132,9 +132,12 @@ jobs:
           cat manifest/hippius-drive-manifest.json; echo
           uv run python - "${TAG#v}" manifest/hippius-drive-manifest.json <<'PY'
           import json, sys
+          from hippius_drive.ext import env
           doc = json.load(open(sys.argv[2], encoding="utf-8"))
           assert list(doc) == ["name", "version", "contract", "min_host"], doc
           assert (doc["name"], doc["version"]) == ("drive", sys.argv[1]), doc
+          assert doc["contract"] == 1 == env.CONTRACT, doc
+          assert doc["min_host"] == env.MIN_HOST, (doc, env.MIN_HOST)
           PY
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

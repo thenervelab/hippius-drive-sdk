@@ -659,10 +659,22 @@ def key_import(
 
 
 def _owner(run: Run, owner: str | None) -> str:
-    """``--owner``, else the account ``hippius`` handed over; a mismatch is refused."""
-    handed = ext_env.handed_account(run.environ)
+    """``--owner``, else the account ``hippius`` handed over; a mismatch is refused.
+
+    ``HIPPIUS_EXT_ACCOUNT`` is read only under a handoff: outside one, a stray value
+    must not block or override ``--owner``.
+    """
+    handed = ext_env.handed_account(run.environ) if run.handoff else None
     given = keystore.check_account(owner) if owner is not None else None
-    account = keystore.check_account(handed) if handed is not None else None
+    account = None
+    if handed is not None:
+        try:
+            account = keystore.check_account(handed)
+        except ExtError as exc:
+            raise usage(
+                f"{ext_env.ENV_ACCOUNT} is not an SS58 address",
+                f"unset {ext_env.ENV_ACCOUNT}, or run this through `hippius`",
+            ) from exc
     if given is not None and account is not None and given != account:
         raise usage(
             f"`--owner` names {given}, but hippius is signed in as {account}",

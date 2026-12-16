@@ -74,10 +74,11 @@ old name, or a migration path
   `hippius drive install`, and the PyPI state: the publish job needs the repository
   owner to add a pending publisher on PyPI first.
 
-## 0.3.1 - 2026-12-15
+## 0.3.1 - never released
 
-0.3.0 was tagged before the rename below and never published; 0.3.1 is the first
-release of everything listed under 0.3.0.
+0.3.0 was tagged before the rename below and never published. 0.3.1 was prepared but
+never tagged or published either; 0.4.0 is the first release of everything listed under
+0.3.0 and 0.3.1.
 
 ### Changed
 

@@ -32,6 +32,13 @@ def terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("hippius_drive.ext.cli._require_terminal", lambda _run: None)
 
 
+def handed(env: dict[str, str | None], account: str) -> None:
+    """A run ``hippius`` started, signed in as ``account``; no token is needed to import."""
+    env.update(
+        {"HIPPIUS_EXT_HANDOFF": "1", "HIPPIUS_SERVER_URL": None, "HIPPIUS_EXT_ACCOUNT": account}
+    )
+
+
 def phrase_file(tmp_path: Path) -> Path:
     path = tmp_path / "phrase.txt"
     path.write_text(MASTER + "\n")
@@ -74,7 +81,7 @@ def test_import_enrolls_each_drive_and_never_stores_the_phrase(
 
 @pytest.mark.usefixtures("terminal")
 def test_import_prompts_for_the_phrase_hidden(env: dict[str, str | None]) -> None:
-    env["HIPPIUS_EXT_ACCOUNT"] = SS58
+    handed(env, SS58)
     result = invoke(
         ["--output", "text", "key", "import", "--drive", "default"], env, input=MASTER + "\n"
     )
@@ -109,7 +116,7 @@ def test_import_ignores_the_old_account_variable(env: dict[str, str | None]) -> 
 def test_import_takes_the_handed_account_when_owner_is_absent(
     env: dict[str, str | None], tmp_path: Path
 ) -> None:
-    env["HIPPIUS_EXT_ACCOUNT"] = SS58
+    handed(env, SS58)
     args = ["key", "import", "--drive", "d", "--phrase-file", str(phrase_file(tmp_path))]
     doc = document_of(invoke(args, env))
     assert doc["imported"][0]["account_ss58"] == SS58
@@ -119,7 +126,7 @@ def test_import_takes_the_handed_account_when_owner_is_absent(
 def test_import_accepts_an_owner_equal_to_the_handed_account(
     env: dict[str, str | None], tmp_path: Path
 ) -> None:
-    env["HIPPIUS_EXT_ACCOUNT"] = f" {SS58} "
+    handed(env, f" {SS58} ")
     args = ["key", "import", "--drive", "d", "--owner", SS58]
     doc = document_of(invoke([*args, "--phrase-file", str(phrase_file(tmp_path))], env))
     assert doc["imported"][0]["account_ss58"] == SS58
@@ -130,7 +137,7 @@ def test_import_refuses_an_owner_other_than_the_handed_account(
     env: dict[str, str | None], tmp_path: Path
 ) -> None:
     other = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty"
-    env["HIPPIUS_EXT_ACCOUNT"] = SS58
+    handed(env, SS58)
     args = ["key", "import", "--drive", "d", "--owner", other]
     result = invoke([*args, "--phrase-file", str(phrase_file(tmp_path))], env)
     error = error_of(result)
@@ -141,9 +148,27 @@ def test_import_refuses_an_owner_other_than_the_handed_account(
 
 @pytest.mark.usefixtures("terminal")
 def test_import_refuses_a_malformed_handed_account(env: dict[str, str | None]) -> None:
-    env["HIPPIUS_EXT_ACCOUNT"] = "not-an-account"
+    handed(env, "not-an-account")
     error = error_of(invoke(["key", "import", "--drive", "d"], env, input=MASTER + "\n"))
-    assert (error["code"], error["message"]) == ("usage", "the account is not an SS58 address")
+    assert (error["code"], error["message"]) == (
+        "usage",
+        "HIPPIUS_EXT_ACCOUNT is not an SS58 address",
+    )
+    assert "HIPPIUS_EXT_ACCOUNT" in error["hint"]
+
+
+@pytest.mark.usefixtures("terminal")
+@pytest.mark.parametrize("stray", [SS58, "not-an-account"])
+def test_the_account_variable_is_ignored_outside_a_handoff(
+    env: dict[str, str | None], tmp_path: Path, stray: str
+) -> None:
+    other = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty"
+    env["HIPPIUS_EXT_ACCOUNT"] = stray
+    args = ["key", "import", "--drive", "d", "--owner", other]
+    doc = document_of(invoke([*args, "--phrase-file", str(phrase_file(tmp_path))], env))
+    assert doc["imported"][0]["account_ss58"] == other
+    error = error_of(invoke(["key", "import", "--drive", "e"], env, input=MASTER + "\n"))
+    assert error["message"] == "no account is given"
 
 
 @pytest.mark.usefixtures("terminal")
