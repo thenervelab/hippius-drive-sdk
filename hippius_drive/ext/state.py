@@ -1,4 +1,4 @@
-"""One run of ``hipc-drive``: its settings, its credentials, and how it prints.
+"""One run of ``hippius-drive``: its settings, its credentials, and how it prints.
 
 Every command reaches the token, the key, the client, the confirmation and
 stdout through :class:`Run`, so the order TENETS.md section 5 fixes (argv,
@@ -13,18 +13,17 @@ import traceback
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import click
 
-from hippius_drive import _config, errors
-from hippius_drive._config import Config
+from hippius_drive import errors
 from hippius_drive.client import Client
 from hippius_drive.crypto import hashes
-from hippius_drive.hipc import env as hipc_env
-from hippius_drive.hipc import keystore
-from hippius_drive.hipc.failure import HipcError, from_drive_error, register_secret, scrub, usage
+from hippius_drive.ext import env as ext_env
+from hippius_drive.ext import keystore
+from hippius_drive.ext.failure import ExtError, from_drive_error, register_secret, scrub, usage
 from hippius_drive.identity import Identity
 
 TextLines = Callable[[Any], list[str]]
@@ -47,38 +46,21 @@ class Run:
         uncertain: A write failed after it was sent, so it may have landed.
     """
 
-    flags: hipc_env.Globals
+    flags: ext_env.Globals
     json: bool
     environ: Mapping[str, str]
     written: int = 0
     uncertain: bool = False
-    _config: Config | None = field(default=None, repr=False)
 
     @property
     def handoff(self) -> bool:
         """Whether ``hippius`` started this run and handed its token over."""
-        return hipc_env.handed_over(self.environ)
+        return ext_env.handed_over(self.environ)
 
     @property
     def wrote(self) -> bool:
         """Whether a write may have landed: one did, or one failed after it was sent."""
         return self.written > 0 or self.uncertain
-
-    def config(self) -> Config:
-        """The settings: environment, then ``~/.config/hippius-drive/config.toml``.
-
-        Returns:
-            The resolved settings.
-
-        Raises:
-            HipcError: ``usage`` when the config file cannot be read.
-        """
-        if self._config is None:
-            try:
-                self._config = _config.load(environ=dict(self.environ))
-            except _config.ConfigError as exc:
-                raise usage(str(exc), f"fix or move {_config.CONFIG_PATH}") from exc
-        return self._config
 
     def can_prompt(self) -> bool:
         """Whether a person may be asked: text mode, terminals, no automation, no ``--no-input``.
@@ -86,7 +68,7 @@ class Run:
         Returns:
             True when a prompt may be shown.
         """
-        if self.json or self.flags.no_input or hipc_env.automation(self.environ):
+        if self.json or self.flags.no_input or ext_env.automation(self.environ):
             return False
         return all(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr))
 
@@ -97,17 +79,17 @@ class Run:
             The token.
 
         Raises:
-            HipcError: ``auth`` when there is none.
+            ExtError: ``auth`` when there is none.
         """
         if self.handoff:
-            token = hipc_env.handoff_token(self.environ)
+            token = ext_env.handoff_token(self.environ)
         else:
-            token = self.config().token or ""
-            if not token.strip():
-                raise HipcError(
+            token = self.environ.get(ext_env.ENV_TOKEN, "").strip()
+            if not token:
+                raise ExtError(
                     "auth",
-                    "no API token is configured",
-                    hint=f"run this through `hippius`, or set {_config.ENV_TOKEN}",
+                    "no API token is set",
+                    hint=f"run this through `hippius`, or set {ext_env.ENV_TOKEN}",
                 )
         register_secret(token)
         return token
@@ -165,13 +147,12 @@ class Run:
         click.echo(f"debug: {printable(scrub(line))}", err=True)
 
     def server_url(self) -> str | None:
-        """The Drive server: the settings' one, or None to probe the regions.
+        """The Drive server: ``HIPPIUS_SERVER_URL``, or None to probe the regions.
 
         Returns:
             The URL, or None.
         """
-        url = self.config().server_url
-        return url.strip().rstrip("/") if url else None
+        return ext_env.server_url(self.environ)
 
     def confirm(self, action: str) -> None:
         """Go on only with ``--yes``, or a yes from a person at a terminal (TENETS.md section 5).
@@ -180,17 +161,17 @@ class Run:
             action: What the command will do, as ``delete `a.txt```.
 
         Raises:
-            HipcError: ``confirmation_required`` otherwise. Nothing was sent.
+            ExtError: ``confirmation_required`` otherwise. Nothing was sent.
         """
         if self.flags.yes:
             return
         if not self.can_prompt():
-            raise HipcError(
+            raise ExtError(
                 "confirmation_required",
                 f"this would {action}, and `--yes` was not passed",
                 hint="pass `--yes` to confirm",
             )
-        declined = HipcError(
+        declined = ExtError(
             "confirmation_required",
             f"the prompt to {action} was not answered yes",
             hint="pass `--yes` to confirm",
@@ -204,7 +185,7 @@ class Run:
         if answer.strip().lower() not in ("y", "yes"):
             raise declined
 
-    def ask(self, text: str, *, unanswered: HipcError | None = None, **kwargs: Any) -> str:
+    def ask(self, text: str, *, unanswered: ExtError | None = None, **kwargs: Any) -> str:
         """Prompt on stderr; an end of input or Ctrl-C at the prompt is not an answer.
 
         Args:
@@ -216,7 +197,7 @@ class Run:
             The answer.
 
         Raises:
-            HipcError: ``unanswered``, when the prompt is closed without an answer.
+            ExtError: ``unanswered``, when the prompt is closed without an answer.
         """
         try:
             return str(click.prompt(text, err=True, **kwargs))
@@ -228,7 +209,7 @@ class Run:
             )
             raise error from exc
 
-    def error_for(self, exc: BaseException) -> HipcError:
+    def error_for(self, exc: BaseException) -> ExtError:
         """The error object for any failure, honest about what may already have been written.
 
         Once a write may have landed, no failure says ``side_effects: none`` or exits 2:
@@ -241,13 +222,13 @@ class Run:
             The error to print.
         """
         error = self.cause_of(exc)
-        if isinstance(exc, HipcError) or not self.wrote:
+        if isinstance(exc, ExtError) or not self.wrote:
             return error
         error.side_effects = "partial"
         error.retryable = False
         if error.exit_code == 1:
             return error
-        return HipcError(
+        return ExtError(
             "partial_failure",
             f"the command stopped after a write: {error.message}",
             hint="a write may have landed; check before running the command again",
@@ -255,7 +236,7 @@ class Run:
             details={"cause": error.document()["error"]},
         )
 
-    def cause_of(self, exc: BaseException) -> HipcError:  # noqa: PLR0911 - one arm per kind
+    def cause_of(self, exc: BaseException) -> ExtError:  # noqa: PLR0911 - one arm per kind
         """Classify a failure as the error object, before any partial-write rewrite.
 
         Args:
@@ -264,7 +245,7 @@ class Run:
         Returns:
             The error.
         """
-        if isinstance(exc, HipcError):
+        if isinstance(exc, ExtError):
             return exc
         if isinstance(exc, errors.DriveError):
             return from_drive_error(exc, wrote=self.wrote, handoff=self.handoff)
@@ -272,7 +253,7 @@ class Run:
             return _usage_error(exc)
         if isinstance(exc, (click.Abort, KeyboardInterrupt, EOFError)):
             # A prompt turns its own interrupt into an error in ask(); this one came mid-run.
-            return HipcError("internal", "the command was interrupted")
+            return ExtError("internal", "the command was interrupted")
         if isinstance(exc, click.ClickException):
             return usage(exc.format_message())
         if isinstance(exc, OSError):
@@ -282,7 +263,7 @@ class Run:
             return usage(f"cannot use `{exc.filename}`: {reason}")
         if self.flags.debug:
             click.echo(scrub("".join(traceback.format_exception(exc))), err=True)
-        return HipcError("internal", f"unexpected failure: {type(exc).__name__}")
+        return ExtError("internal", f"unexpected failure: {type(exc).__name__}")
 
     @contextmanager
     def write(self) -> Iterator[None]:
@@ -352,7 +333,7 @@ def drive_path(value: str) -> str:
         The normalised path.
 
     Raises:
-        HipcError: ``usage`` for a path the drive cannot hold.
+        ExtError: ``usage`` for a path the drive cannot hold.
     """
     try:
         return hashes.validate_stored_path(value)
@@ -360,9 +341,9 @@ def drive_path(value: str) -> str:
         raise usage(f"`{value}` is not a path in the drive: {exc}", "give a relative path") from exc
 
 
-def _usage_error(exc: click.UsageError) -> HipcError:
+def _usage_error(exc: click.UsageError) -> ExtError:
     """Click's argv errors, in this program's words where click's are about click."""
-    where = exc.ctx.command_path if exc.ctx is not None else "hipc-drive"
+    where = exc.ctx.command_path if exc.ctx is not None else "hippius-drive"
     hint = f"run `{where} --help`"
     if isinstance(exc, click.exceptions.NoArgsIsHelpError):
         return usage(f"`{where}` needs a command", hint)

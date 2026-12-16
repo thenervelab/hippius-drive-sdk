@@ -6,9 +6,16 @@ SDK". Humans: the same facts live in [README.md](README.md),
 [docs/quickstart.md](docs/quickstart.md), [docs/cli.md](docs/cli.md), and
 [docs/security.md](docs/security.md); this file is the operational subset.
 
-Distribution name: `hippius-drive`, not published on PyPI: install with
+Distribution name: `hippius-drive`. Not on PyPI yet: `release.yml` has a trusted-publishing
+job, which publishes once the repository owner adds a pending publisher on PyPI (owner
+`thenervelab`, repository `hippius-drive-sdk`, workflow `release.yml`, environment `pypi`).
+Until then install with
 `pip install "git+https://github.com/thenervelab/hippius-drive-sdk"`. Import:
 `hippius_drive`. Python 3.10–3.13.
+
+The package has one command line, `hippius-drive`: the Drive extension of `hippius`
+(`hippius drive files ...`, `hippius drive key ...`). `hippius drive install` installs its
+frozen binary from this repository's GitHub releases.
 
 ---
 
@@ -28,25 +35,21 @@ The server resolves the token to an address and refuses any request naming a
 different one. **The phrase does not produce the account address**, with one
 exception: an access-key account, whose address is the sr25519 key of that
 access key. `hippius_drive.auth.login(access_key)` (the `login` extra) signs
-in with it and returns the token and that address together; the CLI is
-`hippius-drive auth login --phrase-file FILE`. A 403 on
+in with it and returns the token and that address together. A 403 on
 the first call almost always means token and `account_ss58` were paired from
 different accounts.
 
 `Client(token=..., identity=...)` does **not** read `HIPPIUS_TOKEN` or friends.
-Those environment variables are CLI-only. Pass credentials in code, or use the
-`hippius-drive` command.
+Those environment variables are `hippius-drive`'s. Pass credentials in code.
 
 ### Minimal library use
 
 ```python
 from pathlib import Path
 from hippius_drive import Client, Identity
-from hippius_drive.crypto import kdf, mnemonic_store
+from hippius_drive.crypto import kdf
 
 phrase = kdf.generate_master_mnemonic()  # 24 words; show once, store offline
-mnemonic_store.save(Path("enc_mnemonic.json"), phrase, password)
-# later: phrase = mnemonic_store.load(Path("enc_mnemonic.json"), password)
 
 identity = Identity.from_master(phrase, "default", account_ss58=account)
 
@@ -60,8 +63,8 @@ with Client(token=token, identity=identity) as client:
 Public names are re-exported from the package root. Prefer
 `from hippius_drive import Client, Identity, ...`. `__all__` is the contract;
 a test fails if a name in it is missing. `hippius_drive.crypto` is an intended
-subpackage (KDF, mnemonic store/blob, hashes, file cipher) even though it is
-not in `__all__` — the CLI and the quickstart both import it.
+subpackage (KDF, mnemonic blob, hashes, file cipher, share links) even though it
+is not in `__all__` — the quickstart imports it.
 
 ### Task map
 
@@ -72,8 +75,8 @@ not in `__all__` — the CLI and the quickstart both import it.
 | Delete a folder and every file in it | `client.folders.unregister()` — irreversible |
 | Upload a new file | `client.files.put(path, "dir/name.ext")` |
 | Upload bytes | `client.files.put_bytes(data, "dir/name.ext")` |
-| Replace an existing file | `entry = client.files.lookup(path)`, then `put(..., base_revision_id=entry.revision_id, revision_seq=entry.revision_seq + 1)`; CLI `put --overwrite` |
-| Create empty directories | `client.folders.make_dirs(["docs", "docs/2026"])`; CLI `mkdir` |
+| Replace an existing file | `entry = client.files.lookup(path)`, then `put(..., base_revision_id=entry.revision_id, revision_seq=entry.revision_seq + 1)`; command `files upload --overwrite --yes` |
+| Create empty directories | `client.folders.make_dirs(["docs", "docs/2026"])`; command `files create --directory` |
 | Download to disk | `client.files.get(file_id, dest)` |
 | Download to memory | `client.files.get_bytes(file_id)` — not for large files |
 | Path → id, no network | `client.files.file_id("dir/name.ext")` |
@@ -109,9 +112,10 @@ not in `__all__` — the CLI and the quickstart both import it.
 | List joined drives | `client.drives.memberships(member_master, member_ss58=account)` — folder grants follow, with `path_prefix` set |
 | Act as a member | `Identity.for_shared_drive(phrase, owner_ss58=..., folder_hash=..., role=...)` then `Client(token=member_token, identity=that)` |
 | Leave a drive | `member_client.drives.leave(member_account)` — always sends `?owner=` the drive owner |
-| Drive files from `hippius` / an agent | `hipc-drive files list\|get\|search\|upload\|download\|move\|delete\|create` — JSON on a pipe, one error object, exit 0/1/2 ([docs/cli.md](docs/cli.md#hipc-drive-the-hippius-extension)) |
-| Enroll a drive key for `hipc-drive` | `hipc-drive key import --drive LABEL [--owner SS58]` at a terminal only (`--owner`, not `--account`: `hippius` owns that flag); writes `~/.hippius/drive/<profile>/<folder_hash>.key`, never the phrase |
-| What `hippius` reads about the extension | `hipc-drive __hipc metadata` / `__hipc schema` — no network, no credentials |
+| Install the command | `hippius drive install` — the signed frozen binary, under `~/.hippius/extensions/drive/<version>/` |
+| Drive files from `hippius` / an agent | `hippius drive files list\|get\|search\|upload\|download\|move\|delete\|create` — JSON on a pipe, one error object, exit 0/1/2 ([docs/cli.md](docs/cli.md)) |
+| Enroll a drive key for `hippius-drive` | `hippius drive key import --drive LABEL` at a terminal only; the owner is `HIPPIUS_EXT_ACCOUNT` (the account `hippius` is signed in as), else `--owner SS58`; writes `~/.hippius/drive/<profile>/<folder_hash>.key`, never the phrase |
+| What `hippius` reads about the extension | `hippius-drive __hippius metadata` / `__hippius schema` — no network, no credentials |
 
 `put` picks the wire path by ciphertext size: a blob that fits one 8 MiB
 transport chunk is a single request; anything larger is a resumable session.
@@ -191,62 +195,20 @@ with capped backoff. It never retries a 4xx and never replays a body it has
 already streamed. Batch delete and rename answer **200** even when individual
 entries fail — inspect `errors` / `failures`.
 
-### CLI
+### The `hippius-drive` command
 
-Installed as `hippius-drive`. Built only on the public `Client` (plus
-`_config`); a test forbids new private imports. Anything the CLI can do is
-reachable from the library.
+The Drive extension of `hippius`, in `hippius`'s grammar: `hippius drive files ...` and
+`hippius drive key ...` run it, and it runs standalone with the same words. Built only on
+the public `Client`; a test forbids a private SDK import or a subprocess. Full reference:
+[docs/cli.md](docs/cli.md).
 
-Resolution order: flags, then environment, then
-`~/.config/hippius-drive/config.toml`.
+Standalone, it reads `HIPPIUS_TOKEN` and `HIPPIUS_SERVER_URL` and nothing else: no config
+file, no flag for either. Under `hippius` (`HIPPIUS_EXT_HANDOFF=1`) the token is
+`HIPPIUS_TOKEN` with `HIPPIUS_TOKEN_ORIGIN` `https://api.hippius.com`, and `hippius` also
+sets `HIPPIUS_EXT_CONTRACT`, `HIPPIUS_EXT_VERSION`, `HIPPIUS_EXT_PROFILE` and
+`HIPPIUS_EXT_ACCOUNT`.
 
-| Flag | Environment |
-|---|---|
-| `--token` | `HIPPIUS_TOKEN` |
-| `--account` | `HIPPIUS_ACCOUNT_SS58` |
-| `--server` | `HIPPIUS_SERVER_URL` |
-| `--mnemonic-file` | `HIPPIUS_MNEMONIC_FILE` |
-| `--label` | `HIPPIUS_FOLDER_LABEL` |
-| — | `HIPPIUS_PASSWORD` (prompted on a TTY otherwise) |
-
-```bash
-hippius-drive auth login --phrase-file F    # access key -> token + account in config (0600)
-hippius-drive init                          # prints the phrase once
-hippius-drive init --phrase-file F          # import; never printed
-hippius-drive whoami                        # first check on a 403
-hippius-drive register
-hippius-drive put report.pdf work/report.pdf
-hippius-drive put -r ./reports work/reports # a tree; existing files refused (exit 3)
-hippius-drive sync ./reports work/reports   # one way: new/changed only; --delete to prune
-hippius-drive get work/report.pdf out.pdf   # path or 64-char file id
-hippius-drive get -r work/reports ./reports
-hippius-drive ls work
-hippius-drive ls --all                      # includes rows with no plaintext path
-hippius-drive mv work/a.pdf archive/a.pdf   # looks up the revision for you
-hippius-drive rm work/a.pdf
-hippius-drive share put report.pdf --name report.pdf
-hippius-drive share settings TOKEN --comments on   # paid Drive plan
-hippius-drive share insights TOKEN
-hippius-drive share comments --url-file F         # or HIPPIUS_SHARE_URL; TOKEN alone for your own console link
-hippius-drive share comment-post "text" --url-file F   # TEXT - reads stdin; #p= password only via HIPPIUS_SHARE_PASSWORD
-hippius-drive share comment-post "@Ada hi" --name Grace --mention Ada --url-file F   # viewer-secret beside the mnemonic file
-hippius-drive share reactions TOKEN
-hippius-drive share react 🔥 TOKEN [--at-ms 98000]   # unreact EMOJI TOKEN takes it back
-hippius-drive share moments TOKEN
-hippius-drive share block TOKEN COMMENT_ID          # unblock TOKEN COMMENT_ID
-hippius-drive share seen TOKEN                      # new views/comments start again from 0
-hippius-drive folder-share put --prefix work --name Work
-hippius-drive invite put --role writer --days 7
-hippius-drive drives join --invite-file F   # or HIPPIUS_INVITE_URL; never the URL in argv
-hippius-drive drives
-hippius-drive drives leave OWNER_SS58 FOLDER_HASH
-```
-
-Replacing via CLI: `put --overwrite` (compare-and-swap on the revision it
-reads; a lost race and a plain put onto an existing path both exit 3), or
-explicit `--base-revision` and `--revision-seq`. Share and
-invite commands print the URL once; that URL is the key. Failures print one
-line and exit 1 — no traceback (exit 3 for a `put`, `put -r` or `sync` conflict). Full flag list: [docs/cli.md](docs/cli.md).
+Shares, folder shares, invites, joining a drive and sync are SDK-only for now.
 
 A member client's `account_ss58` is the drive **owner**. The bearer token is
 the member's. Do not recompute `folder_hash` from a label the member chose;
@@ -254,19 +216,17 @@ use the hash from the invite or the membership row.
 
 ### Not in v1 — do not invent these
 
-The two-way sync engine (three-tree state; the CLI `sync` is one-way and
-stateless), recovery bindings, mnemonic-blob **server** endpoints, admin
-endpoints, and S3-gateway variants are out of scope. The `crypto/` module does
-implement both local mnemonic-at-rest formats (`enc_mnemonic.json` and the
-console Argon2id sealed blob), plus the share-link, owner-wrap, and grant
-formats the console and desktop client already use.
+The two-way sync engine (three-tree state), recovery bindings, mnemonic-blob
+**server** endpoints, admin endpoints, and S3-gateway variants are out of scope.
+The `crypto/` module implements the console's Argon2id sealed mnemonic blob, plus
+the share-link, owner-wrap, and grant formats the console and desktop client
+already use. It does not read the desktop app's `enc_mnemonic.json`.
 
 ### Security rules for agents
 
 - Never log, commit, or echo a recovery phrase, folder mnemonic, unlock
-  password, share URL, invite URL, or grant blob. `init --mnemonic` does not
-  print the phrase; keep that property. `share put` and `invite put` print the
-  URL because that is the key the recipient needs.
+  password, share URL, invite URL, or grant blob. `key import` reads the phrase at
+  a terminal only and never stores or prints it; keep that property.
 - The phrase is the only way to decrypt an owned folder. Losing it loses the
   data, including files members uploaded into a shared drive. It cannot be
   rotated without orphaning everything already stored.
@@ -290,7 +250,7 @@ formats the console and desktop client already use.
 
 ```bash
 uv sync --all-groups
-uv run pytest                 # unit/property/respx; coverage floor 98%; skips e2e
+uv run pytest                 # unit/property/respx; coverage floor in pyproject; skips e2e
 uv run ruff check .
 uv run ruff format --check .
 uv run ty check
@@ -328,14 +288,11 @@ secrets are present. Fork PRs skip e2e. The required check is the `ci` job.
 | `_wire.py` | Sans-I/O requests and envelope parsing |
 | `_transport.py` | httpx adapters, region probe, retry policy |
 | `_upload.py` / `_session.py` | Encrypt + single-shot / chunked upload |
-| `_config.py` | CLI settings: flags, then env, then config file |
-| `cli.py` | Reference consumer of the public client |
-| `hipc/` | `hipc-drive`: the `hippius` extension (contract v1). `cli.py` commands, `state.py` run/credentials/output, `failure.py` the error object, `env.py` mode and handoff, `keystore.py` per-drive keys, `trees.py` recursive transfers, `schema.py` `__hipc schema` |
+| `ext/` | `hippius-drive`: the `hippius` extension (contract v1). `cli.py` commands and metadata, `state.py` run/credentials/output, `failure.py` the error object, `env.py` mode, contract and handoff, `keystore.py` per-drive keys and the phrase file, `trees.py` recursive transfers, `paths.py` tree walks and download targets, `revisions.py` compare-and-swap replace, `schema.py` `__hippius schema` |
 | `tests/` | Mirrors the package; `tests/e2e/` is the live suite |
 | `tests/vectors/` | Handshake with hcfs; file not present yet |
 
-Modules named `_foo` are private. Callers (and the CLI, except `_config`) stay
-on the public surface. The other documented private helper is
+Modules named `_foo` are private. Callers (and `ext/`) stay on the public surface. The other documented private helper is
 `pick_region_async` in `_transport`; pass its URL as `server_url=`, do not
 inject it as `transport=`.
 
@@ -352,9 +309,9 @@ inject it as `transport=`.
 3. **One operation, two clients.** Logic lives in `_ops` / `_upload` /
    `_session`. `Client` and `AsyncClient` differ only in whether they await.
    `tests/test_client_parity.py` is the check.
-4. **CLI tracks the library.** If a command needs a private helper, the
-   public API is missing it (`tests/test_cli.py::test_the_cli_only_imports_the_public_surface`;
-   `tests/hipc/test_contract.py` holds `hipc/` to the same rule and forbids a subprocess).
+4. **The command tracks the library.** If a command needs a private helper, the
+   public API is missing it (`tests/ext/test_contract.py` holds `ext/` to that rule and
+   forbids a subprocess).
 5. **Version lives in `hippius_drive/_version.py` only.** Hatch reads it;
    `User-Agent` is `hippius-drive/{version}`; `tests/test_package.py` checks
    the installed distribution matches. Do not also put a static version in
@@ -367,12 +324,14 @@ inject it as `transport=`.
    `limit` down to 200.
 8. **Do not guess `revision_seq`.**
 9. **Warnings are errors** (`filterwarnings = ["error"]` in pytest).
-10. **`hipc-drive` speaks `hippius`'s contract.** Error codes come only from
-   `hipc/failure.py::ERRORS`; exit codes are 0, 1, 2; a handed-over token
-   (`HIPC_HANDOFF=1`) goes only to the two Drive hosts with `trust_env=False`.
+10. **`hippius-drive` speaks `hippius`'s contract.** Error codes come only from
+   `ext/failure.py::ERRORS`; exit codes are 0, 1, 2; a handed-over token
+   (`HIPPIUS_EXT_HANDOFF=1`) goes only to the two Drive hosts with `trust_env=False`.
    `hippius` may hand over no token: only leaves that reach the server may need one.
    A leaf added without a `LEAVES` entry fails the schema test; the snapshot
-   `tests/hipc/schema.snapshot.json` is regenerated by deleting it.
+   `tests/ext/schema.snapshot.json` is regenerated by deleting it. The contract number
+   (`CONTRACT`) and `MIN_HOST` live in `ext/env.py`; the release manifest is built from
+   them, so a change there is a change to what `hippius drive install` picks.
 
 Share comment vectors: `tests/vectors/share-comments-vectors.json` is the
 console's `src/lib/files/share/insights/share-comments-vectors.json`, copied
@@ -390,8 +349,8 @@ different field names, fix the replay in the same PR that commits the file.
 
 - Formatter/linter: ruff (line length 100, Google docstrings). Types: ty,
   `error-on-warning`.
-- Small functions, few positional args (ruff pylint cap is 5; CLI flags are
-  exempt). No relative imports.
+- Small functions, few positional args (ruff pylint cap is 5; click command
+  parameters in `ext/cli.py` are exempt). No relative imports.
 - Comments explain invariants and tradeoffs, not what the code already says.
 - Behaviour changes need tests next to the change. Do not weaken the coverage
   floor to land a branch; add the test in the same commit.

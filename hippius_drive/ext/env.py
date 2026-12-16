@@ -1,4 +1,4 @@
-"""What ``hipc-drive`` reads before it parses a command: global flags, output mode, handoff.
+"""What ``hippius-drive`` reads before it parses a command: global flags, output mode, handoff.
 
 The output mode is settled first, so even a malformed command line fails with
 the JSON error object when the caller is a program (TENETS.md section 4).
@@ -10,21 +10,19 @@ import re
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TextIO
 from urllib.parse import urlsplit
 
-from hippius_drive.hipc.failure import LOGIN_HINT, HipcError, usage
+from hippius_drive.ext.failure import LOGIN_HINT, ExtError, usage
 
 CONTRACT = 1
 """The extension contract this program speaks."""
 
-MIN_HIPC = "0.29.0"
-"""The oldest ``hippius`` that dispatches to this contract.
+MIN_HOST = "0.31.0"
+"""The oldest ``hippius`` that dispatches to this extension: the first that knows its name."""
 
-The host CLI was named ``hipc`` up to 0.28.0; 0.29.0 is the first release named ``hippius``.
-The name keeps ``hipc`` because the contract (``min_hipc``, ``HIPC_*``) does.
-"""
+INSTALL = "hippius drive install"
+"""The command that installs or upgrades this extension, and the fix for a contract mismatch."""
 
 DRIVE_HOSTS = (
     "https://eu-central-1-arion.hippius.com",
@@ -35,11 +33,14 @@ DRIVE_HOSTS = (
 TOKEN_ORIGIN = "https://api.hippius.com"  # noqa: S105 - an origin, not a token
 """The origin ``hippius`` hands a token over for."""
 
+ENV_TOKEN = "HIPPIUS_TOKEN"  # noqa: S105 - the variable name, not a token
+"""The variable that holds the bearer token, handed over or set by hand."""
+
 ENV_SERVER = "HIPPIUS_SERVER_URL"
 """The variable that names the Drive server."""
 
-FORMULA = "thenervelab/tap/hipc-drive"
-CLI_FORMULA = "thenervelab/tap/hippius"
+ENV_ACCOUNT = "HIPPIUS_EXT_ACCOUNT"
+"""The variable ``hippius`` sets to the account its token belongs to."""
 
 _OFF = frozenset({"", "0", "false", "no", "off"})
 _OUTPUTS = ("auto", "text", "json")
@@ -91,7 +92,7 @@ def automation(environ: Mapping[str, str]) -> bool:
     return environ.get("AI_AGENT", "").strip().lower() not in _OFF
 
 
-def split_globals(argv: Sequence[str]) -> tuple[Globals, list[str], HipcError | None]:
+def split_globals(argv: Sequence[str]) -> tuple[Globals, list[str], ExtError | None]:
     """Take the global flags out of ``argv``, wherever they are, up to ``--``.
 
     Args:
@@ -103,7 +104,7 @@ def split_globals(argv: Sequence[str]) -> tuple[Globals, list[str], HipcError | 
     """
     flags = Globals()
     rest: list[str] = []
-    problem: HipcError | None = None
+    problem: ExtError | None = None
     given: set[str] = set()
     words = iter(argv)
     for word in words:
@@ -132,7 +133,7 @@ def split_globals(argv: Sequence[str]) -> tuple[Globals, list[str], HipcError | 
     return flags, rest, problem
 
 
-def _check_output(value: str | None) -> HipcError | None:
+def _check_output(value: str | None) -> ExtError | None:
     if value in _OUTPUTS:
         return None
     shown = "nothing" if value is None else f"`{value}`"
@@ -157,49 +158,58 @@ def json_mode(flags: Globals, environ: Mapping[str, str], stdout: TextIO | None 
 
 
 def check_contract(environ: Mapping[str, str]) -> None:
-    """Refuse a ``hippius`` that speaks another contract, or is older than :data:`MIN_HIPC`.
+    """Refuse a ``hippius`` that speaks another contract, or is older than :data:`MIN_HOST`.
 
     Args:
         environ: The environment ``hippius`` set.
 
     Raises:
-        HipcError: ``extension_incompatible``, or ``usage`` for a malformed variable.
+        ExtError: ``extension_incompatible``, or ``usage`` for a malformed variable.
     """
-    contract = environ.get("HIPC_CONTRACT", "").strip()
+    contract = environ.get("HIPPIUS_EXT_CONTRACT", "").strip()
     if contract:
         if not (
             contract.isascii() and contract.isdigit() and len(contract) <= _MAX_CONTRACT_DIGITS
         ):
-            raise usage("HIPC_CONTRACT is not a contract number", "unset HIPC_CONTRACT")
-        if int(contract) != CONTRACT:
-            newer = int(contract) > CONTRACT
-            raise _incompatible(
-                f"hippius speaks extension contract {int(contract)}; hipc-drive speaks {CONTRACT}",
-                FORMULA if newer else CLI_FORMULA,
+            raise usage(
+                "HIPPIUS_EXT_CONTRACT is not a contract number", "unset HIPPIUS_EXT_CONTRACT"
             )
-    version = environ.get("HIPC_VERSION", "").strip()
+        if int(contract) != CONTRACT:
+            raise _incompatible(
+                f"hippius speaks extension contract {int(contract)}; "
+                f"hippius-drive speaks {CONTRACT}",
+                host_too_old=int(contract) < CONTRACT,
+            )
+    version = environ.get("HIPPIUS_EXT_VERSION", "").strip()
     if version:
         given = _semver(version)
         if given is None:
-            raise usage(f"HIPC_VERSION `{version[:32]}` is not a version", "unset HIPC_VERSION")
-        if given < _required(MIN_HIPC):
+            raise usage(
+                f"HIPPIUS_EXT_VERSION `{version[:32]}` is not a version",
+                "unset HIPPIUS_EXT_VERSION",
+            )
+        if given < _required(MIN_HOST):
             raise _incompatible(
-                f"the host CLI {version} is older than hippius {MIN_HIPC}", CLI_FORMULA
+                f"the host CLI {version} is older than hippius {MIN_HOST}", host_too_old=True
             )
 
 
-def _incompatible(message: str, formula: str) -> HipcError:
-    upgrade = f"brew upgrade {formula}"
-    return HipcError(
+def _incompatible(message: str, *, host_too_old: bool) -> ExtError:
+    """The refusal; the fix is always the installer, after a host upgrade when it is too old."""
+    if host_too_old:
+        hint = f"ask the user to upgrade hippius to {MIN_HOST} or later, then run `{INSTALL}`"
+    else:
+        hint = f"ask the user to run `{INSTALL}`"
+    return ExtError(
         "extension_incompatible",
         message,
-        hint=f"ask the user to run `{upgrade}`",
+        hint=hint,
         details={
             "extension": "drive",
-            "binary": "hipc-drive",
+            "binary": "hippius-drive",
             "contract": CONTRACT,
-            "min_hipc": MIN_HIPC,
-            "upgrade": upgrade,
+            "min_host": MIN_HOST,
+            "upgrade": INSTALL,
         },
     )
 
@@ -207,8 +217,8 @@ def _incompatible(message: str, formula: str) -> HipcError:
 def _semver(text: str) -> tuple[int, int, int] | None:
     """The release triple. A pre-release or build of a release counts as that release.
 
-    So a development ``hippius`` 0.29.0-rc.1 may dispatch to an extension that needs 0.29.0;
-    a 0.28.x of any kind may not.
+    So a development ``hippius`` 0.31.0-rc.1 may dispatch to an extension that needs 0.31.0;
+    a 0.30.x of any kind may not.
     """
     match = _SEMVER.fullmatch(text.strip())
     if match is None:
@@ -219,13 +229,13 @@ def _semver(text: str) -> tuple[int, int, int] | None:
 
 def _required(text: str) -> tuple[int, int, int]:
     parsed = _semver(text)
-    if parsed is None:  # pragma: no cover - MIN_HIPC is a constant a test parses
+    if parsed is None:  # pragma: no cover - MIN_HOST is a constant a test parses
         raise ValueError(text)
     return parsed
 
 
 def handed_over(environ: Mapping[str, str]) -> bool:
-    """Whether ``hippius`` started this run and handed its token over (``HIPC_HANDOFF=1``).
+    """Whether ``hippius`` started this run and handed its token over (``HIPPIUS_EXT_HANDOFF=1``).
 
     Args:
         environ: The environment.
@@ -233,43 +243,59 @@ def handed_over(environ: Mapping[str, str]) -> bool:
     Returns:
         True for a handed-over run.
     """
-    return environ.get("HIPC_HANDOFF", "").strip() == "1"
+    return environ.get("HIPPIUS_EXT_HANDOFF", "").strip() == "1"
 
 
-def check_handoff_server(
-    server_url: str | None, environ: Mapping[str, str], config_path: Path
-) -> None:
+def server_url(environ: Mapping[str, str]) -> str | None:
+    """The Drive server ``HIPPIUS_SERVER_URL`` names, or None to probe the regions.
+
+    Args:
+        environ: The environment.
+
+    Returns:
+        The URL without a trailing slash, or None when unset or blank.
+    """
+    url = environ.get(ENV_SERVER, "").strip().rstrip("/")
+    return url or None
+
+
+def check_handoff_server(environ: Mapping[str, str]) -> None:
     """Refuse a handed-over run whose Drive server is not one of :data:`DRIVE_HOSTS`.
 
     The refusal names the host, without any user name, password, path or query
-    the URL holds, and the place it was set: the variable or the config file.
+    the URL holds.
 
     Args:
-        server_url: The Drive server the settings name, or None to probe the regions.
-        environ: The environment, to tell whether ``HIPPIUS_SERVER_URL`` set it.
-        config_path: The config file, named in the hint when it set the server.
+        environ: The environment; ``HIPPIUS_SERVER_URL`` names the server.
 
     Raises:
-        HipcError: ``usage``, naming the host and where to change it.
+        ExtError: ``usage``, naming the host and how to change it.
     """
-    if server_url is None or server_url.strip().rstrip("/") in DRIVE_HOSTS:
+    url = server_url(environ)
+    if url is None or url in DRIVE_HOSTS:
         return
-    host = _host_of(server_url)
+    host = _host_of(url)
     shown = f"`{host}`" if host else "a value that is not a URL"
     allowed = " or ".join(DRIVE_HOSTS)
-    if environ.get(ENV_SERVER):
-        source = ENV_SERVER
-        hint = f"unset {ENV_SERVER}, or set it to {allowed}"
-    else:
-        source = "config"
-        hint = f"remove `server_url` from {config_path}, or set it to {allowed}"
-    raise HipcError(
+    raise ExtError(
         "usage",
         f"the Drive server is set to {shown}, which is not a Hippius Drive host: a token "
         "hippius handed over goes only to the Hippius Drive servers",
-        hint=hint,
-        details={"host": host, "source": source},
+        hint=f"unset {ENV_SERVER}, or set it to {allowed}",
+        details={"host": host, "source": ENV_SERVER},
     )
+
+
+def handed_account(environ: Mapping[str, str]) -> str | None:
+    """The account ``hippius`` says its token belongs to (``HIPPIUS_EXT_ACCOUNT``), or None.
+
+    Args:
+        environ: The environment.
+
+    Returns:
+        The SS58 address as set, or None when unset or blank.
+    """
+    return environ.get(ENV_ACCOUNT, "").strip() or None
 
 
 _HOST_CHARS = re.compile(r"[^a-z0-9.:\[\]-]")
@@ -301,18 +327,18 @@ def handoff_token(environ: Mapping[str, str]) -> str:
         The token from ``HIPPIUS_TOKEN``.
 
     Raises:
-        HipcError: ``auth`` for a missing token or one for another origin (TENETS.md section 8).
+        ExtError: ``auth`` for a missing token or one for another origin (TENETS.md section 8).
     """
-    token = environ.get("HIPPIUS_TOKEN", "").strip()
+    token = environ.get(ENV_TOKEN, "").strip()
     if not token:
         # hippius dispatches with no token when its profile holds none (amendment A): only the
         # leaves that reach the server need one, and the user signs in, not the agent.
-        raise HipcError("auth", "hippius handed over no token", hint=LOGIN_HINT)
+        raise ExtError("auth", "hippius handed over no token", hint=LOGIN_HINT)
     origin = environ.get("HIPPIUS_TOKEN_ORIGIN", "").strip().rstrip("/")
     if origin != TOKEN_ORIGIN:
         # Unset fails closed too: only hippius's word that the token is production's lets it out.
         said = "named no origin for it" if not origin else "said it is for another origin"
-        raise HipcError(
+        raise ExtError(
             "auth",
             f"hippius handed over a token and {said}; Drive takes tokens for {TOKEN_ORIGIN}",
             hint=LOGIN_HINT,

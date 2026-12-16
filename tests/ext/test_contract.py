@@ -1,4 +1,4 @@
-"""The extension contract: output mode, the error object, handoff rules, ``__hipc``."""
+"""The extension contract: output mode, the error object, handoff rules, ``__hippius``."""
 
 from __future__ import annotations
 
@@ -14,11 +14,11 @@ import respx
 
 from hippius_drive import __version__, _transport, errors
 from hippius_drive._wire import parse_envelope
-from hippius_drive.hipc import env as hipc_env
-from hippius_drive.hipc import failure
-from hippius_drive.hipc.cli import LEAVES, main
-from hippius_drive.hipc.schema import walk
-from tests.hipc.conftest import BASE, FOLDER, SS58, TOKEN, document_of, error_of, invoke
+from hippius_drive.ext import env as ext_env
+from hippius_drive.ext import failure
+from hippius_drive.ext.cli import LEAVES, main, manifest_json
+from hippius_drive.ext.schema import walk
+from tests.ext.conftest import BASE, FOLDER, SS58, TOKEN, document_of, error_of, invoke
 
 SNAPSHOT = Path(__file__).parent / "schema.snapshot.json"
 
@@ -47,13 +47,13 @@ def test_json_mode_detection(
         def isatty(self) -> bool:
             return tty
 
-    parsed, _, problem = hipc_env.split_globals(flags)
+    parsed, _, problem = ext_env.split_globals(flags)
     assert problem is None
-    assert hipc_env.json_mode(parsed, environ, Stream()) is expected
+    assert ext_env.json_mode(parsed, environ, Stream()) is expected
 
 
 def test_global_flags_work_anywhere_until_double_dash() -> None:
-    flags, rest, problem = hipc_env.split_globals(
+    flags, rest, problem = ext_env.split_globals(
         [
             "files",
             "delete",
@@ -86,7 +86,7 @@ def test_a_parse_error_is_the_json_object(env: dict[str, str | None]) -> None:
     assert result.exit_code == 2
     error = error_of(result)
     assert error["code"] == "usage"
-    assert error["hint"] == "run `hipc-drive files list --help`"
+    assert error["hint"] == "run `hippius-drive files list --help`"
     assert result.stdout == ""
 
 
@@ -94,7 +94,7 @@ def test_a_parse_error_in_text_mode(env: dict[str, str | None]) -> None:
     result = invoke(["--output", "text", "nope"], env)
     assert result.exit_code == 2
     assert result.stderr.startswith("error: ")
-    assert "hint: run `hipc-drive --help`" in result.stderr
+    assert "hint: run `hippius-drive --help`" in result.stderr
 
 
 def test_no_command_is_usage(env: dict[str, str | None]) -> None:
@@ -179,7 +179,7 @@ def test_quota_details_name_the_balance() -> None:
 
 def test_only_codes_in_the_table_exist() -> None:
     with pytest.raises(ValueError, match="not an error code"):
-        failure.HipcError("made_up", "x")
+        failure.ExtError("made_up", "x")
     assert {code: exit_code for code, exit_code, _, _ in failure.ERRORS}[
         "extension_incompatible"
     ] == 2
@@ -189,7 +189,7 @@ def test_only_codes_in_the_table_exist() -> None:
 def test_secrets_and_fragments_are_scrubbed() -> None:
     failure.register_secret("super-secret-token")
     failure.register_secret("ab")
-    error = failure.HipcError(
+    error = failure.ExtError(
         "internal",
         "saw super-secret-token at https://console.hippius.com/s/x#k=AAAA and #sp=BBB",
         hint="ab stays",
@@ -221,7 +221,7 @@ def test_an_unexpected_failure_is_internal_with_a_scrubbed_debug_trace(
     def boom(*_args: Any, **_kwargs: Any) -> None:
         raise RuntimeError(f"leaked {TOKEN}")
 
-    monkeypatch.setattr("hippius_drive.hipc.state.Client", boom)
+    monkeypatch.setattr("hippius_drive.ext.state.Client", boom)
     result = invoke(["files", "list", "--debug"], env)
     assert result.exit_code == 1
     assert TOKEN not in result.stderr
@@ -236,103 +236,120 @@ def test_a_local_file_error_is_usage(
     def boom(*_args: Any, **_kwargs: Any) -> None:
         raise PermissionError(13, "Permission denied", "/x")
 
-    monkeypatch.setattr("hippius_drive.hipc.state.Client", boom)
+    monkeypatch.setattr("hippius_drive.ext.state.Client", boom)
     assert error_of(invoke(["files", "list"], env))["code"] == "usage"
 
 
-def test_an_unreadable_config_file_is_usage(
-    env: dict[str, str | None], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    bad = tmp_path / "bad.toml"
-    bad.write_text("not = [toml")
-    monkeypatch.setattr("hippius_drive._config.CONFIG_PATH", bad)
-    assert error_of(invoke(["files", "list"], env))["code"] == "usage"
-
-
-def test_a_token_from_the_config_file_is_used_standalone(
-    env: dict[str, str | None], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = tmp_path / "c.toml"
-    config.write_text('token = "from-file"\n')
-    monkeypatch.setattr("hippius_drive._config.CONFIG_PATH", config)
-    env["HIPPIUS_TOKEN"] = None
+def test_a_token_from_the_environment_is_used_standalone(env: dict[str, str | None]) -> None:
     assert document_of(invoke(["key", "status"], env))["token_present"] is True
+
+
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_no_token_in_the_environment_is_auth_standalone(
+    env: dict[str, str | None], value: str | None
+) -> None:
+    env["HIPPIUS_TOKEN"] = value
+    assert document_of(invoke(["key", "status"], env))["token_present"] is False
+    error = error_of(invoke(["files", "delete", "a.txt", "--yes"], env))
+    assert (error["code"], error["hint"]) == (
+        "auth",
+        "run this through `hippius`, or set HIPPIUS_TOKEN",
+    )
+
+
+def test_a_config_file_is_never_read(env: dict[str, str | None]) -> None:
+    """The old standalone command's config file holds no setting this program reads."""
+    config = Path(str(env["HOME"])) / ".config" / "hippius-drive" / "config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text('token = "from-file"\nserver_url = "https://evil.test"\n')
+    env["HIPPIUS_TOKEN"] = None
+    assert document_of(invoke(["key", "status"], env))["token_present"] is False
+    assert document_of(invoke(["key", "list"], handoff(env)))["items"] == []
 
 
 # --- contract and handoff ---------------------------------------------------------------
 
 
+UPGRADE_HOST = (
+    "ask the user to upgrade hippius to 0.31.0 or later, then run `hippius drive install`"
+)
+INSTALL = "ask the user to run `hippius drive install`"
+
+
 @pytest.mark.parametrize(
-    ("variables", "code", "formula"),
+    ("variables", "code", "hint"),
     [
-        ({"HIPC_CONTRACT": "2"}, "extension_incompatible", "hipc-drive"),
-        ({"HIPC_CONTRACT": "0"}, "extension_incompatible", "tap/hippius`"),
-        ({"HIPC_VERSION": "0.28.0"}, "extension_incompatible", "tap/hippius`"),
-        ({"HIPC_VERSION": "0.28.9-rc.1"}, "extension_incompatible", "tap/hippius`"),
-        ({"HIPC_CONTRACT": "\u0661"}, "usage", None),
-        ({"HIPC_CONTRACT": "1" * 7}, "usage", None),
-        ({"HIPC_VERSION": "0.\u0662\u0661.0"}, "usage", None),
-        ({"HIPC_VERSION": "0.21.1234567"}, "usage", None),
-        ({"HIPC_CONTRACT": "one"}, "usage", None),
-        ({"HIPC_VERSION": "latest"}, "usage", None),
+        ({"HIPPIUS_EXT_CONTRACT": "2"}, "extension_incompatible", INSTALL),
+        ({"HIPPIUS_EXT_CONTRACT": "0"}, "extension_incompatible", UPGRADE_HOST),
+        ({"HIPPIUS_EXT_VERSION": "0.30.9"}, "extension_incompatible", UPGRADE_HOST),
+        ({"HIPPIUS_EXT_VERSION": "0.30.9-rc.1"}, "extension_incompatible", UPGRADE_HOST),
+        ({"HIPPIUS_EXT_CONTRACT": "\u0661"}, "usage", None),
+        ({"HIPPIUS_EXT_CONTRACT": "1" * 7}, "usage", None),
+        ({"HIPPIUS_EXT_VERSION": "0.\u0662\u0661.0"}, "usage", None),
+        ({"HIPPIUS_EXT_VERSION": "0.21.1234567"}, "usage", None),
+        ({"HIPPIUS_EXT_CONTRACT": "one"}, "usage", None),
+        ({"HIPPIUS_EXT_VERSION": "latest"}, "usage", None),
     ],
 )
-def test_an_incompatible_hipc_is_refused(
-    env: dict[str, str | None], variables: dict[str, str], code: str, formula: str | None
+def test_an_incompatible_host_is_refused(
+    env: dict[str, str | None], variables: dict[str, str], code: str, hint: str | None
 ) -> None:
     env.update(variables)
     result = invoke(["files", "list"], env)
     assert result.exit_code == 2
     error = error_of(result)
     assert error["code"] == code
-    if formula is not None:
-        assert error["hint"].startswith("ask the user to run `brew upgrade thenervelab/tap/")
-        assert error["hint"].endswith(f"{formula}") or formula in error["hint"]
+    if hint is not None:
+        assert error["hint"] == hint
+        assert error["details"] == {
+            "extension": "drive",
+            "binary": "hippius-drive",
+            "contract": 1,
+            "min_host": "0.31.0",
+            "upgrade": "hippius drive install",
+        }
 
 
-def test_the_last_hipc_release_is_told_to_upgrade_to_hippius(env: dict[str, str | None]) -> None:
-    """``hipc`` 0.28.0, the CLI's last release under that name, still sets ``HIPC_VERSION``."""
-    env.update({"HIPC_CONTRACT": "1", "HIPC_VERSION": "0.28.0"})
+def test_a_host_older_than_min_host_is_told_to_upgrade(env: dict[str, str | None]) -> None:
+    env.update({"HIPPIUS_EXT_CONTRACT": "1", "HIPPIUS_EXT_VERSION": "0.30.0"})
     error = error_of(invoke(["files", "list"], env))
-    assert error["message"] == "the host CLI 0.28.0 is older than hippius 0.29.0"
-    assert error["hint"] == "ask the user to run `brew upgrade thenervelab/tap/hippius`"
-    assert error["details"]["upgrade"] == "brew upgrade thenervelab/tap/hippius"
-    assert error["details"]["min_hipc"] == "0.29.0"
+    assert error["message"] == "the host CLI 0.30.0 is older than hippius 0.31.0"
+    assert "brew" not in json.dumps(error)
 
 
 @pytest.mark.parametrize(
-    "version", ["0.29.0", "0.29.0-rc.1", "0.29.0-dev", "0.29.1", "1.0.0", "v0.30.0+build.5"]
+    "version", ["0.31.0", "0.31.0-rc.1", "0.31.0-dev", "0.31.1", "1.0.0", "v0.32.0+build.5"]
 )
-def test_a_compatible_hipc_goes_on(env: dict[str, str | None], version: str) -> None:
-    env.update({"HIPC_CONTRACT": "1", "HIPC_VERSION": version})
+def test_a_compatible_host_goes_on(env: dict[str, str | None], version: str) -> None:
+    env.update({"HIPPIUS_EXT_CONTRACT": "1", "HIPPIUS_EXT_VERSION": version})
     assert invoke(["key", "list"], env).exit_code == 0
 
 
-def test_metadata_works_even_for_an_old_hipc_and_without_credentials(
+def test_metadata_works_even_for_an_old_host_and_without_credentials(
     env: dict[str, str | None],
 ) -> None:
-    env.update({"HIPC_VERSION": "0.1.0", "HIPPIUS_TOKEN": None, "HOME": "/nonexistent"})
-    doc = document_of(invoke(["__hipc", "metadata", "--output", "text"], env))
+    env.update({"HIPPIUS_EXT_VERSION": "0.1.0", "HIPPIUS_TOKEN": None, "HOME": "/nonexistent"})
+    doc = document_of(invoke(["__hippius", "metadata", "--output", "text"], env))
     assert doc == {
         "contract": 1,
         "name": "drive",
         "version": __version__,
-        "min_hipc": "0.29.0",
+        "min_host": "0.31.0",
         "groups": ["files", "key"],
         "about": doc["about"],
     }
 
 
 def test_reserved_group_is_hidden_from_help(env: dict[str, str | None]) -> None:
-    assert "__hipc" not in invoke(["--help"], env).stdout
+    assert "__hippius" not in invoke(["--help"], env).stdout
 
 
 def handoff(env: dict[str, str | None], **extra: str) -> dict[str, str | None]:
     env.update(
         {
-            "HIPC_HANDOFF": "1",
-            "HIPC_CONTRACT": "1",
-            "HIPC_VERSION": "0.29.0",
+            "HIPPIUS_EXT_HANDOFF": "1",
+            "HIPPIUS_EXT_CONTRACT": "1",
+            "HIPPIUS_EXT_VERSION": "0.31.0",
             "HIPPIUS_TOKEN_ORIGIN": "https://api.hippius.com",
             "HIPPIUS_SERVER_URL": None,
         }
@@ -375,32 +392,6 @@ def test_the_handoff_refusal_names_only_the_host(
         assert secret not in said
 
 
-def test_handoff_refuses_another_server_in_the_config_file(
-    env: dict[str, str | None], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = tmp_path / "c.toml"
-    config.write_text('server_url = "https://evil.test"\n')
-    monkeypatch.setattr("hippius_drive._config.CONFIG_PATH", config)
-    error = error_of(invoke(["key", "list"], handoff(env)))
-    assert error["code"] == "usage"
-    assert "`evil.test`" in error["message"]
-    assert error["details"] == {"host": "evil.test", "source": "config"}
-    assert error["hint"].startswith(f"remove `server_url` from {config}")
-    assert "HIPPIUS_SERVER_URL" not in error["hint"]
-
-
-@pytest.mark.usefixtures("enrolled")
-def test_handoff_takes_the_environment_token_and_ignores_the_config_one(
-    env: dict[str, str | None], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = tmp_path / "c.toml"
-    config.write_text('token = "config-token"\n')
-    monkeypatch.setattr("hippius_drive._config.CONFIG_PATH", config)
-    env = handoff(env, HIPPIUS_TOKEN="")
-    error = error_of(invoke(["files", "list"], env))
-    assert (error["code"], error["message"]) == ("auth", "hippius handed over no token")
-
-
 @pytest.mark.usefixtures("enrolled")
 def test_handoff_refuses_a_token_for_another_origin(env: dict[str, str | None]) -> None:
     env = handoff(env, HIPPIUS_TOKEN_ORIGIN="https://staging.example")
@@ -418,7 +409,7 @@ def test_handoff_pins_the_drive_hosts_without_proxies(
             seen.update(kwargs)
             raise errors.TransportError("ConnectError: stop here")
 
-    monkeypatch.setattr("hippius_drive.hipc.state.Client", Recorder)
+    monkeypatch.setattr("hippius_drive.ext.state.Client", Recorder)
     env = handoff(
         env, HIPPIUS_SERVER_URL="https://us-east-1-arion.hippius.com/", HTTPS_PROXY="http://proxy"
     )
@@ -430,7 +421,7 @@ def test_handoff_pins_the_drive_hosts_without_proxies(
 
 
 def test_drive_hosts_are_the_sdk_regions() -> None:
-    assert hipc_env.DRIVE_HOSTS == _transport.REGIONS
+    assert ext_env.DRIVE_HOSTS == _transport.REGIONS
 
 
 def test_transport_never_follows_redirects_and_can_ignore_the_environment() -> None:
@@ -441,8 +432,7 @@ def test_transport_never_follows_redirects_and_can_ignore_the_environment() -> N
 
 
 def test_the_extension_spawns_no_process_and_imports_no_private_module() -> None:
-    allowed = {"hippius_drive._config"}
-    for path in Path("hippius_drive/hipc").glob("*.py"):
+    for path in Path("hippius_drive/ext").glob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             names: list[str] = []
@@ -452,7 +442,7 @@ def test_the_extension_spawns_no_process_and_imports_no_private_module() -> None
                 names = [node.module]
             for name in names:
                 assert name.split(".")[0] not in {"subprocess", "multiprocessing", "pty"}, path
-                assert not name.startswith("hippius_drive._") or name in allowed, (path, name)
+                assert not name.startswith("hippius_drive._"), (path, name)
 
 
 # --- schema -----------------------------------------------------------------------------
@@ -467,21 +457,21 @@ def test_every_leaf_has_an_effect() -> None:
 
 def test_schema_matches_the_snapshot(env: dict[str, str | None]) -> None:
     env["HOME"] = "/nonexistent"
-    doc = document_of(invoke(["__hipc", "schema"], env))
+    doc = document_of(invoke(["__hippius", "schema"], env))
     if not SNAPSHOT.exists():  # pragma: no cover - regenerate by deleting the file
         SNAPSHOT.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     assert doc == json.loads(SNAPSHOT.read_text(encoding="utf-8"))
 
 
 def test_schema_marks_the_guarded_leaves(env: dict[str, str | None]) -> None:
-    doc = document_of(invoke(["__hipc", "schema"], env))
+    doc = document_of(invoke(["__hippius", "schema"], env))
     by_path = {tuple(c["path"]): c for c in doc["commands"]}
     assert by_path[("files", "delete")]["confirmation"] is True
     assert by_path[("files", "delete")]["effect"] == "delete"
     assert by_path[("files", "upload")]["confirmation_when"] == "`--overwrite` is given"
     assert by_path[("files", "list")]["pagination"] is True
     assert ("key", "create") not in by_path
-    assert all(c["path"][0] != "__hipc" for c in doc["commands"])
+    assert all(c["path"][0] != "__hippius" for c in doc["commands"])
     assert {e["code"] for e in doc["errors"]} == set(failure.EXIT_CODES)
 
 
@@ -518,3 +508,9 @@ def test_without_debug_there_are_no_debug_lines(env: dict[str, str | None]) -> N
     result = invoke(["files", "list"], env)
     assert result.exit_code == 0
     assert "debug:" not in result.stderr
+
+
+def test_the_manifest_asset_is_the_contract_document() -> None:
+    assert manifest_json() == (
+        f'{{"name":"drive","version":"{__version__}","contract":1,"min_host":"0.31.0"}}'
+    )

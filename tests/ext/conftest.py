@@ -1,4 +1,4 @@
-"""Fixtures for ``hipc-drive``: a private home, one enrolled drive, a runner."""
+"""Fixtures for ``hippius-drive``: a private home, one enrolled drive, a runner."""
 
 from __future__ import annotations
 
@@ -10,11 +10,9 @@ from typing import Any
 import pytest
 from click.testing import CliRunner, Result
 
-from hippius_drive import _config
 from hippius_drive.crypto import hashes, kdf
-from hippius_drive.hipc import keystore
-from hippius_drive.hipc.cli import main
-from hippius_drive.hipc.failure import forget_secrets
+from hippius_drive.ext import failure, keystore
+from hippius_drive.ext.cli import main
 
 BASE = "https://example.test"
 MASTER = " ".join(["abandon"] * 23 + ["art"])
@@ -27,17 +25,14 @@ TOKEN = "tok-abcdef-123456"
 _CLEARED = (
     "CI",
     "AI_AGENT",
-    "HIPC_HANDOFF",
-    "HIPC_CONTRACT",
-    "HIPC_VERSION",
-    "HIPC_PROFILE",
+    "HIPPIUS_EXT_HANDOFF",
+    "HIPPIUS_EXT_CONTRACT",
+    "HIPPIUS_EXT_VERSION",
+    "HIPPIUS_EXT_PROFILE",
+    "HIPPIUS_EXT_ACCOUNT",
     "HIPPIUS_TOKEN",
     "HIPPIUS_TOKEN_ORIGIN",
     "HIPPIUS_SERVER_URL",
-    "HIPPIUS_ACCOUNT_SS58",
-    "HIPPIUS_PASSWORD",
-    "HIPPIUS_MNEMONIC_FILE",
-    "HIPPIUS_FOLDER_LABEL",
 )
 
 FILE_JSON: dict[str, Any] = {
@@ -66,13 +61,12 @@ def file_json(path: str, **extra: Any) -> dict[str, Any]:
 
 
 @pytest.fixture(autouse=True)
-def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
-    """No real config file, no backoff waits, no secrets carried between tests."""
-    monkeypatch.setattr(_config, "CONFIG_PATH", tmp_path / "no-config.toml")
+def _isolated(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """No backoff waits, no secrets carried between tests."""
     monkeypatch.setattr("hippius_drive._transport._jittered", lambda _delay: 0.0)
-    forget_secrets()
+    failure._SECRETS.clear()
     yield
-    forget_secrets()
+    failure._SECRETS.clear()
 
 
 @pytest.fixture
@@ -104,7 +98,12 @@ def enrolled(env: dict[str, str | None]) -> Path:
 
 
 def enroll(env: dict[str, str | None], label: str) -> Path:
-    root = Path(str(env["HOME"])) / ".hippius" / "drive" / (env.get("HIPC_PROFILE") or "default")
+    root = (
+        Path(str(env["HOME"]))
+        / ".hippius"
+        / "drive"
+        / (env.get("HIPPIUS_EXT_PROFILE") or "default")
+    )
     folder = kdf.derive_folder_mnemonic(MASTER, label)
     return keystore.write(root, keystore.DriveKey(label, kdf.folder_hash(label), SS58, folder))
 

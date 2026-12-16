@@ -71,15 +71,18 @@ jobs:
   conformance:
     name: conformance (${{ matrix.os }})
     # hippius's extension contract v1 conformance kit. hippius-cli owns the kit; this
-    # job runs it against the hipc-drive entry point. The ref is a full commit SHA:
-    # docs/release.md says how to bump it.
+    # job runs it against the hippius-drive entry point. The ref is a full commit SHA:
+    # docs/release.md says how to bump it. It must name a hippius-cli commit whose kit
+    # speaks the HIPPIUS_EXT_* / __hippius names (hippius-cli 0.31.0).
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     env:
-      HIPPIUS_CLI_REF: aed573f5d5ed703da31a5f8c4e7d71c4693662ae  # hippius-cli v0.29.0 (main), 2026-12-15
+      # A commit of hippius-cli#226 (branch, not yet merged): move it to the v0.31.0 release
+      # tag commit once #226 is merged and released.
+      HIPPIUS_CLI_REF: 39efc40e49b8193b80428584adaa3795bbbe0bdf  # hippius-cli#226 head, 2026-12-16
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -103,7 +106,7 @@ jobs:
         run: uv sync --frozen --no-default-groups
 
       - name: Run the conformance kit
-        run: python3 hippius-cli/extensions/conformance/check.py .venv/bin/hipc-drive
+        run: python3 hippius-cli/extensions/conformance/check.py .venv/bin/hippius-drive
 
   e2e:
     name: e2e

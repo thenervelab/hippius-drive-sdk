@@ -19,20 +19,13 @@ from hippius_drive.crypto import kdf
 phrase = kdf.generate_master_mnemonic()  # 24 words, from the OS entropy source
 ```
 
-Store it offline. To keep it on disk encrypted, in the same format the desktop
-client reads:
+Store it offline: it is the only thing that can decrypt your files, and the SDK keeps
+no copy of it. (Earlier versions could write the desktop app's `enc_mnemonic.json`;
+0.4.0 removed that.)
 
-```python
-from pathlib import Path
-from hippius_drive.crypto import mnemonic_store
-
-mnemonic_store.save(Path("enc_mnemonic.json"), phrase, "your-password")
-phrase = mnemonic_store.load(Path("enc_mnemonic.json"), "your-password")
-```
-
-The file is written atomically with mode `0600`, keeping the previous version
-as `.bak` — it is usually the only local copy of the phrase, so a torn write
-would be unrecoverable.
+To use Drive from the command line instead, install `hippius` and run
+`hippius drive install`, then `hippius drive key import --drive default` at a terminal;
+see [cli.md](cli.md).
 
 ## An identity
 

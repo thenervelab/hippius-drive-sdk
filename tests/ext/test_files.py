@@ -1,4 +1,4 @@
-"""``hipc-drive files ...``: every leaf, its JSON document, and its guards."""
+"""``hippius-drive files ...``: every leaf, its JSON document, and its guards."""
 
 from __future__ import annotations
 
@@ -12,8 +12,7 @@ import respx
 
 from hippius_drive.crypto import file_cipher, hashes, kdf
 from hippius_drive.identity import Identity
-from tests.helpers import manifest_from
-from tests.hipc.conftest import (
+from tests.ext.conftest import (
     BASE,
     FILE_JSON,
     FOLDER,
@@ -25,6 +24,7 @@ from tests.hipc.conftest import (
     file_json,
     invoke,
 )
+from tests.helpers import manifest_from
 
 pytestmark = pytest.mark.usefixtures("enrolled")
 
@@ -116,7 +116,7 @@ def test_list_refuses_a_page_token_that_is_not_one(env: dict[str, str | None]) -
 def test_list_all_stops_past_the_page_cap(
     env: dict[str, str | None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("hippius_drive.hipc.cli.MAX_PAGES", 2)
+    monkeypatch.setattr("hippius_drive.ext.cli.MAX_PAGES", 2)
     browse(FILE_JSON, more=True)
     result = invoke(["files", "list", "--all"], env)
     assert result.exit_code == 1
@@ -163,7 +163,7 @@ def test_get_of_a_missing_file_is_not_found(env: dict[str, str | None]) -> None:
     assert result.exit_code == 1
     error = error_of(result)
     assert error["code"] == "not_found"
-    assert error["hint"] == "run `hipc-drive files list w` to see what exists"
+    assert error["hint"] == "run `hippius-drive files list w` to see what exists"
 
 
 @respx.mock
@@ -334,13 +334,13 @@ def test_upload_of_a_missing_local_file_is_usage(
     assert result.exit_code == 2
     error = error_of(result)
     assert error["code"] == "usage"
-    assert error["hint"] == "run `hipc-drive files upload --help`"
+    assert error["hint"] == "run `hippius-drive files upload --help`"
 
 
 def test_upload_prompts_a_person_and_a_no_sends_nothing(
     env: dict[str, str | None], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("hippius_drive.hipc.state.Run.can_prompt", lambda _self: True)
+    monkeypatch.setattr("hippius_drive.ext.state.Run.can_prompt", lambda _self: True)
     args = [
         "--output",
         "text",
@@ -359,7 +359,7 @@ def test_upload_prompts_a_person_and_a_no_sends_nothing(
 def test_upload_prompt_answered_yes_goes_ahead(
     env: dict[str, str | None], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("hippius_drive.hipc.state.Run.can_prompt", lambda _self: True)
+    monkeypatch.setattr("hippius_drive.ext.state.Run.can_prompt", lambda _self: True)
     browse()
     respx.post(f"{BASE}/upload").mock(return_value=httpx.Response(200, json=UPLOADED))
     args = [
@@ -670,7 +670,7 @@ def test_download_recursive_reports_names_this_disk_refuses(
 ) -> None:
     state(file_json("w/a.txt"))
     monkeypatch.setattr(
-        "hippius_drive.cli._unwritable", lambda paths, prefix: {"w/a.txt": "bad name"}
+        "hippius_drive.ext.paths.unwritable", lambda paths, prefix: {"w/a.txt": "bad name"}
     )
     result = invoke(["files", "download", "w", str(tmp_path / "o"), "--recursive"], env)
     error = error_of(result)
@@ -857,7 +857,7 @@ def test_delete_many_all_failed_keeps_one_code(
 def test_delete_many_batch_failure_after_a_batch_is_partial(
     env: dict[str, str | None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("hippius_drive.hipc.cli.MAX_BATCH_DELETE", 1)
+    monkeypatch.setattr("hippius_drive.ext.cli.MAX_BATCH_DELETE", 1)
     a = hashes.path_hash("a").hex()
     respx.post(f"{BASE}/delete_files").mock(
         side_effect=[

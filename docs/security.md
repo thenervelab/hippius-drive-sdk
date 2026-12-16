@@ -73,28 +73,24 @@ today exposes everything stored in the past as well as the future.
 
 ### At rest
 
-Two formats, both implemented here:
+One format is implemented here, the console's sealed blob:
 
 | | KDF | Cipher |
 |---|---|---|
-| `enc_mnemonic.json` (desktop) | PBKDF2-HMAC-SHA256, 600,000 iterations | AES-256-GCM |
 | Sealed blob (console) | Argon2id, 128 MiB, t=3, p=1 | XChaCha20-Poly1305, account address as AAD |
 
-Both derive from a password you choose, so **that password is what stands
-between an attacker with the file and your files**. The 600,000-iteration count
-matches current OWASP guidance for PBKDF2-SHA256; a blob written with weaker
+It derives from a password you choose, so **that password is what stands
+between an attacker with the blob and your files**. A blob written with weaker
 parameters still opens, since the parameters travel with it — this SDK reads
 what it is given rather than assuming. The parameters are also under an
-attacker's control if the file is, so the opener caps them and rejects
-anything larger instead of hanging: PBKDF2 at 10,000,000 iterations, Argon2id
-at 256 MiB, 16 passes and 8 lanes, and only `argon2id`.
+attacker's control if the blob is, so the opener caps them and rejects
+anything larger instead of hanging: Argon2id at 256 MiB, 16 passes and 8 lanes,
+and only `argon2id`. The desktop app's `enc_mnemonic.json` (PBKDF2, AES-256-GCM)
+is not read or written by this SDK since 0.4.0.
 
 The sealed blob binds the account address as associated data, so a server
 swapping one account's blob for another's fails the tag check instead of
 silently installing the wrong seed.
-
-Writes to `enc_mnemonic.json` are atomic, mode `0600`, keeping the previous
-version as `.bak`.
 
 ## Authentication and authorisation
 
@@ -162,8 +158,7 @@ Mentions are sealed inside the comment, so the server does not learn who
 was tagged.
 
 A named comment also sends a viewer id: an HMAC-SHA256 of the link's token
-under a 32-byte secret the poster keeps (the CLI keeps it in `viewer-secret`
-beside the mnemonic file). The server stores a per-link pseudonym of it, so
+under a 32-byte secret the poster keeps (the caller of `post_comment` holds it). The server stores a per-link pseudonym of it, so
 your named comments on one link count as one viewer in the owner's insights,
 and ids on two links cannot be joined without the secret. The name is sent
 twice, both times encrypted: inside the comment, and on its own for the

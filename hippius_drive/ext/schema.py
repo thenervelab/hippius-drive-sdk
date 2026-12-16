@@ -1,4 +1,4 @@
-"""``__hipc schema``: the command tree, read from the click parser so it cannot drift.
+"""``__hippius schema``: the command tree, read from the click parser so it cannot drift.
 
 The shape follows ``hippius schema``: ``schema_version``, ``global_flags``,
 ``commands`` (each with ``path``, ``about``, ``effect``, ``confirmation``,
@@ -14,7 +14,7 @@ from typing import Any
 
 import click
 
-from hippius_drive.hipc.failure import ERRORS
+from hippius_drive.ext.failure import ERRORS
 
 SCHEMA_VERSION = 1
 
@@ -63,7 +63,7 @@ def document(root: click.Group, leaves: Mapping[tuple[str, ...], Leaf]) -> dict[
     """Build the schema document.
 
     Args:
-        root: The ``hipc-drive`` command group.
+        root: The ``hippius-drive`` command group.
         leaves: The effect and confirmation of each leaf, by path.
 
     Returns:

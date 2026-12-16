@@ -34,3 +34,8 @@ def test_async_namespaces_mirror_the_sync_surface() -> None:
     assert _public(FileOps) == _public(AsyncFileOps)
     assert _public(FolderOps) == _public(AsyncFolderOps)
     assert _public(SummaryOps) == _public(AsyncSummaryOps)
+
+
+def test_the_one_command_is_the_hippius_extension() -> None:
+    scripts = metadata.distribution("hippius-drive").entry_points.select(group="console_scripts")
+    assert {(e.name, e.value) for e in scripts} == {("hippius-drive", "hippius_drive.ext.cli:run")}

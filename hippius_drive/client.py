@@ -67,7 +67,7 @@ def _headers_info(response: httpx.Response) -> models.DownloadInfo:
 
 
 def _open_private(path: Path) -> IO[bytes]:
-    """Create ``path`` owner-only, matching the mnemonic store."""
+    """Create ``path`` owner-only (0600), never through a symlink."""
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW

@@ -1,15 +1,84 @@
 # Changelog
 
-All notable changes to `hippius-drive` (the Python SDK, the `hippius-drive` CLI and the
-`hipc-drive` extension). Versions follow [Semantic Versioning](https://semver.org/); the
-version lives in `hippius_drive/_version.py`.
+All notable changes to `hippius-drive` (the Python SDK and its `hippius-drive` command,
+the Drive extension of `hippius`). Versions follow
+[Semantic Versioning](https://semver.org/); the version lives in
+`hippius_drive/_version.py`. Entries before 0.4.0 keep the names of their time
+(`hipc-drive`, `HIPC_*`, `__hipc`, `min_hipc`).
 
 ## [Unreleased]
 
-## 0.3.1 - 2026-12-15
+## 0.4.0
 
-0.3.0 was tagged before the rename below and never published; 0.3.1 is the first
-release of everything listed under 0.3.0.
+The first release of the Drive extension: one command line, named `hippius-drive`.
+0.3.0 and 0.3.1 were never published, so nothing below has an alias, a fallback to an
+old name, or a migration path
+([#66](https://github.com/thenervelab/hippius-drive-sdk/issues/66)).
+
+### Breaking
+
+- **The extension is `hippius-drive`.** The console script, the frozen binary and the
+  release assets (`hippius-drive-<version>-<target>.tar.gz`) are renamed from
+  `hipc-drive`; the package moved from `hippius_drive.hipc` to `hippius_drive.ext`.
+- **The old standalone `hippius-drive` command is gone**, with its own grammar (`init`,
+  `auth login`, `put`, `get`, `ls`, `sync`, `share ...`, `folder-share ...`, `invite
+  ...`, `drives ...`), its `~/.config/hippius-drive/config.toml` and its encrypted
+  `enc_mnemonic.json`: `hippius_drive/cli.py`, `_config.py` and
+  `hippius_drive.crypto.mnemonic_store` are deleted. The name now belongs to the
+  extension. Shares, folder shares, invites, joining a drive and sync are in the SDK;
+  they will return as extension commands later.
+- **Contract v1 names** (the contract number stays 1): `HIPC_CONTRACT`, `HIPC_VERSION`,
+  `HIPC_HANDOFF` and `HIPC_PROFILE` are `HIPPIUS_EXT_CONTRACT`, `HIPPIUS_EXT_VERSION`,
+  `HIPPIUS_EXT_HANDOFF` and `HIPPIUS_EXT_PROFILE`; the hidden group `__hipc` is
+  `__hippius`; `min_hipc` is `min_host` in the metadata and in the
+  `extension_incompatible` details.
+- **`hippius` 0.31.0 or later** (`MIN_HOST`), the first that installs and dispatches to
+  `hippius-drive`. `extension_incompatible` asks the user to run `hippius drive install`
+  (after upgrading `hippius` when it is the older side); `details.upgrade` is that
+  command. No Homebrew formula is named anywhere.
+- **Standalone settings are environment only:** the token from `HIPPIUS_TOKEN`, the
+  Drive server from `HIPPIUS_SERVER_URL`. No config file is read, so a handoff refusal's
+  `details.source` is always `HIPPIUS_SERVER_URL`.
+- `key import` no longer reads `HIPPIUS_ACCOUNT_SS58` or a configured account.
+
+### Added
+
+- `HIPPIUS_EXT_ACCOUNT`: the account `hippius` is signed in as. `key import` uses it when
+  `--owner` is absent, and refuses a `--owner` that names another account (`usage`).
+- `hippius-drive-manifest.json` on each GitHub release,
+  `{"name":"drive","version":"0.4.0","contract":1,"min_host":"0.31.0"}`, written by
+  `release.yml` from `_version.py` and `hippius_drive/ext/env.py` and listed in the signed
+  `SHA256SUMS`, so `hippius drive install` can pick a compatible release without a
+  download.
+
+### Changed
+
+- The extension's tree walks, download checks and compare-and-swap replace moved out of
+  the deleted standalone command into `hippius_drive/ext/paths.py` and
+  `hippius_drive/ext/revisions.py`, and the phrase-file reader into `ext/keystore.py`.
+  Refusals keep their wording, except that a download refusal says "move it" (the
+  extension's verb) instead of "mv it".
+- Removed as dead: `hippius_drive.ext.failure.forget_secrets` (tests only), and the
+  branches of the moved helpers that only the standalone command reached.
+- `click` is the only command-line dependency; `tomli` is no longer needed.
+- The coverage floor is 98.5% compared at two decimals (was 98% on a rounded total):
+  the suite measures 99.07% on Linux and 98.77% on Windows once the standalone command
+  and its tests are gone.
+- The `pyproject.toml` comment on the `freeze` group now says what release.yml installs:
+  the runtime dependencies plus that group.
+
+### Documentation
+
+- `docs/cli.md` is the `hippius-drive` reference; README, AGENTS.md, `llms.txt`, the
+  quickstart, `docs/security.md` and `docs/release.md` describe one command line,
+  `hippius drive install`, and the PyPI state: the publish job needs the repository
+  owner to add a pending publisher on PyPI first.
+
+## 0.3.1 - never released
+
+0.3.0 was tagged before the rename below and never published. 0.3.1 was prepared but
+never tagged or published either; 0.4.0 is the first release of everything listed under
+0.3.0 and 0.3.1.
 
 ### Changed
 
