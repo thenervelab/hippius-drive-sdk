@@ -61,8 +61,9 @@ old name, or a migration path
 - Removed as dead: `hippius_drive.ext.failure.forget_secrets` (tests only), and the
   branches of the moved helpers that only the standalone command reached.
 - `click` is the only command-line dependency; `tomli` is no longer needed.
-- The coverage floor is 99% (was 98%): the suite measures 99.07% on Linux once the
-  standalone command and its tests are gone.
+- The coverage floor is 98.5% compared at two decimals (was 98% on a rounded total):
+  the suite measures 99.07% on Linux and 98.77% on Windows once the standalone command
+  and its tests are gone.
 - The `pyproject.toml` comment on the `freeze` group now says what release.yml installs:
   the runtime dependencies plus that group.
 

@@ -95,13 +95,18 @@ include = [
 
 [tool.pytest.ini_options]
 # Coverage is measured on every run so a gap shows up in review, not in a
-# quarterly audit. The floor sits just under where the suite actually is:
-# tight enough to catch erosion, loose enough that one new branch does not
-# fail the build before its test lands in the same commit.
-addopts = "-q -m 'not e2e' --cov=hippius_drive --cov-branch --cov-report=term-missing --cov-fail-under=99"
+# quarterly audit. The floor sits just under where the suite actually is on its
+# lowest CI leg (Windows, 98.77% at 0.4.0; Linux 99.07%): tight enough to catch
+# erosion, loose enough that one new branch does not fail the build before its
+# test lands in the same commit. Compared at two decimals (precision below).
+addopts = "-q -m 'not e2e' --cov=hippius_drive --cov-branch --cov-report=term-missing --cov-fail-under=98.5"
 testpaths = ["tests"]
 markers = ["e2e: hits the live Hippius service; needs HIPPIUS_TEST_TOKEN"]
 filterwarnings = ["error"]
+
+[tool.coverage.report]
+# Without it the total is rounded to a whole percent before the floor is applied.
+precision = 2
 
 [tool.ruff]
 line-length = 100
