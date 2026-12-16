@@ -80,9 +80,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     env:
-      # A commit of hippius-cli#226 (branch, not yet merged): move it to the v0.31.0 release
-      # tag commit once #226 is merged and released.
-      HIPPIUS_CLI_REF: 39efc40e49b8193b80428584adaa3795bbbe0bdf  # hippius-cli#226 head, 2026-12-16
+      HIPPIUS_CLI_REF: ecf252705bbc0aabde7cf03e5cc6d5c074d48788  # hippius-cli v0.31.0 (MIN_HOST), 2026-12-16
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
