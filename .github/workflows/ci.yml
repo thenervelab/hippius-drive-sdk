@@ -80,7 +80,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     env:
-      HIPPIUS_CLI_REF: ecf252705bbc0aabde7cf03e5cc6d5c074d48788  # hippius-cli v0.31.0 (MIN_HOST), 2026-12-16
+      HIPPIUS_CLI_REF: d0d9f47a48c0102020098641688adf084d7e36b2  # hippius-cli v0.32.0, 2026-12-17
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
