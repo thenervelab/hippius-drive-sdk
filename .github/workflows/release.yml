@@ -259,7 +259,7 @@ jobs:
 
       # PyInstaller bundles this interpreter's OpenSSL, and httpx gets its TLS from it.
       # Below 3.5 the binary cannot negotiate the post-quantum X25519MLKEM768 key
-      # exchange. ci.yml's `release-build` job runs the same check on every pull request.
+      # exchange. release-build.yml repeats this build outside a release.
       - name: OpenSSL floor
         run: uv run --no-sync python packaging/openssl-floor.py 3.5
 

@@ -93,9 +93,15 @@ server that accepts X25519MLKEM768 and no other group (on the build interpreter,
 with it (`SSL_CERT_FILE` trusts its throwaway certificate). `tests/test_pq_tls.py`
 (marker `pq`) checks the same for the library, and that a client offering only X25519
 is refused; it skips below OpenSSL 3.5. If the floor fails, pin a CPython build that
-bundles OpenSSL 3.5 or later rather than lowering it. CI's `release-build` job runs
-install, floor, freeze, package and smoke test for every target on each pull request,
-since release.yml runs only on a tag.
+bundles OpenSSL 3.5 or later rather than lowering it.
+
+release.yml runs only on a tag, so `.github/workflows/release-build.yml` repeats its
+install, floor, freeze, package and smoke steps without the upload: on a pull request
+that changes the release workflow, `packaging/`, `pyproject.toml` or `uv.lock` (x86_64
+Linux only), every Monday, and by hand (`gh workflow run release-build.yml`, every
+target). It is not a required check: a path-filtered required check would stay pending
+on every other pull request. Ordinary CI prints each test leg's OpenSSL and requires 3.5
+on the py3.13 Linux and macOS legs, where `tests/test_pq_tls.py` then runs.
 
 `verify` writes `hippius-drive-manifest.json` from `_version.py`,
 `CONTRACT` and `MIN_HOST` (`hippius_drive.ext.cli.manifest_json`) and checks its version

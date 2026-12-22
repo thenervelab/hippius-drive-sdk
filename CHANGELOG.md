@@ -16,8 +16,10 @@ the Drive extension of `hippius`). Versions follow
   exchange by default. The smoke test runs the frozen binary against a local server that
   accepts only X25519MLKEM768 (`packaging/pq-tls-server.py`). `tests/test_pq_tls.py`
   (marker `pq`, skipped below OpenSSL 3.5) shows the SDK's client completes that
-  handshake and an X25519-only client is refused. CI's new `release-build` job runs the
-  release's install, floor, freeze, package and smoke steps on every pull request.
+  handshake and an X25519-only client is refused; CI requires OpenSSL 3.5 on its py3.13
+  Linux and macOS legs so those tests run there. `release-build.yml` repeats the release's
+  build and smoke test on pull requests that touch packaging (x86_64 Linux), weekly and on
+  demand (every target); it is not a required check.
 
 ## 0.4.0
 
