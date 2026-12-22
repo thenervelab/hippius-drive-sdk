@@ -266,7 +266,9 @@ phrase is real key material. Each run registers a unique `sdk-e2e-<uuid>`
 folder and unregisters it afterwards.
 
 CI (`.github/workflows/ci.yml`): ruff + format + ty + pytest on py3.10–3.13
-across Ubuntu/macOS/Windows, `pip-audit`, `zizmor` on workflows, then e2e when
+across Ubuntu/macOS/Windows, `pip-audit`, `zizmor` on workflows, `release-build` (the
+release's frozen build and smoke test per target, including the OpenSSL >= 3.5 floor and
+an X25519MLKEM768-only handshake; keep it in step with `release.yml`), then e2e when
 secrets are present. Fork PRs skip e2e. The required check is the `ci` job.
 
 ### Layout

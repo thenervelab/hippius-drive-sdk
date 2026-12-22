@@ -81,7 +81,23 @@ commit's time). `packaging/smoke.sh` unpacks it into an empty directory and runs
 release version), and an offline `files list` against `https://127.0.0.1:9` with a key
 file written as `key import` writes it (which loads httpx, certifi's CA bundle and the
 key store's checks, then must fail with `unavailable`), all in an empty
-environment. `verify` writes `hippius-drive-manifest.json` from `_version.py`,
+environment.
+
+Post-quantum TLS: the binary gets its TLS from the OpenSSL PyInstaller bundles with
+the build interpreter, and OpenSSL 3.5 is the first to offer the hybrid
+X25519MLKEM768 key exchange by default. Right after Install,
+`packaging/openssl-floor.py 3.5` prints the interpreter's OpenSSL and fails the build
+below 3.5. The smoke test then starts `packaging/pq-tls-server.py`, a local HTTPS
+server that accepts X25519MLKEM768 and no other group (on the build interpreter, via
+`SMOKE_PQ_PYTHON`), and the frozen binary's `files list` must complete the handshake
+with it (`SSL_CERT_FILE` trusts its throwaway certificate). `tests/test_pq_tls.py`
+(marker `pq`) checks the same for the library, and that a client offering only X25519
+is refused; it skips below OpenSSL 3.5. If the floor fails, pin a CPython build that
+bundles OpenSSL 3.5 or later rather than lowering it. CI's `release-build` job runs
+install, floor, freeze, package and smoke test for every target on each pull request,
+since release.yml runs only on a tag.
+
+`verify` writes `hippius-drive-manifest.json` from `_version.py`,
 `CONTRACT` and `MIN_HOST` (`hippius_drive.ext.cli.manifest_json`) and checks its version
 against the tag; `sign` lists it in `SHA256SUMS`.
 
@@ -89,9 +105,11 @@ To build locally:
 
 ```sh
 uv sync --frozen --no-default-groups --group freeze
+uv run --no-sync python packaging/openssl-floor.py 3.5
 uv run --no-sync pyinstaller --noconfirm --clean packaging/hippius-drive.spec
 packaging/package.sh dist/hippius-drive 0.4.0 x86_64-unknown-linux-gnu release
-packaging/smoke.sh release/hippius-drive-0.4.0-x86_64-unknown-linux-gnu.tar.gz 0.4.0
+SMOKE_PQ_PYTHON=.venv/bin/python \
+  packaging/smoke.sh release/hippius-drive-0.4.0-x86_64-unknown-linux-gnu.tar.gz 0.4.0
 ```
 
 ## When `github-release` fails part-way

@@ -106,6 +106,83 @@ jobs:
       - name: Run the conformance kit
         run: python3 hippius-cli/extensions/conformance/check.py .venv/bin/hippius-drive
 
+  # The release workflow's `binaries` job, without the upload: the same interpreters,
+  # install, OpenSSL floor, freeze, package and smoke test (with the X25519MLKEM768-only
+  # handshake), so a change that would break a release fails here rather than on a tag.
+  # Keep the steps in step with release.yml.
+  release-build:
+    name: release build (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+            container: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+            python-preference: only-managed
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+            container: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+            python-preference: only-managed
+          - target: aarch64-apple-darwin
+            runner: macos-15
+            container: ""
+            python-preference: only-system
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 30
+    steps:
+      - name: Container tools
+        if: runner.os == 'Linux'
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git ca-certificates binutils python3
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Trust the workspace
+        if: runner.os == 'Linux'
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        if: runner.os == 'macOS'
+        with:
+          python-version: "3.13"
+
+      # No cache, as in release.yml: the point is the interpreter a release would get.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Install
+        env:
+          UV_PYTHON_PREFERENCE: ${{ matrix.python-preference }}
+          UV_PYTHON: "3.13"
+        run: >-
+          uv sync --frozen --no-default-groups --group freeze
+          --no-build-package cryptography --no-build-package argon2-cffi-bindings
+
+      - name: OpenSSL floor
+        run: uv run --no-sync python packaging/openssl-floor.py 3.5
+
+      - name: Freeze
+        run: uv run --no-sync pyinstaller --noconfirm --clean packaging/hippius-drive.spec
+
+      - name: Package and smoke test
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          version="$(uv run --no-sync python -c 'import hippius_drive; print(hippius_drive.__version__)')"
+          packaging/package.sh dist/hippius-drive "$version" "$TARGET" release
+          SMOKE_PQ_PYTHON="$PWD/.venv/bin/python" \
+            packaging/smoke.sh "release/hippius-drive-${version}-${TARGET}.tar.gz" "$version"
+
   e2e:
     name: e2e
     # Secrets are unavailable to fork pull requests, so the suite would skip
@@ -149,8 +226,8 @@ jobs:
   ci:
     name: ci
     # Single required check for branch protection: green only when every
-    # matrix leg, the audit job and the conformance kit succeeded.
-    needs: [test, audit, conformance, e2e]
+    # matrix leg, the audit job, the conformance kit and the release build succeeded.
+    needs: [test, audit, conformance, release-build, e2e]
     if: always()
     runs-on: ubuntu-latest
     steps:

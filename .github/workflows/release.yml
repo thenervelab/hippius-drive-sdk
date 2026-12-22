@@ -257,6 +257,12 @@ jobs:
           uv sync --frozen --no-default-groups --group freeze
           --no-build-package cryptography --no-build-package argon2-cffi-bindings
 
+      # PyInstaller bundles this interpreter's OpenSSL, and httpx gets its TLS from it.
+      # Below 3.5 the binary cannot negotiate the post-quantum X25519MLKEM768 key
+      # exchange. ci.yml's `release-build` job runs the same check on every pull request.
+      - name: OpenSSL floor
+        run: uv run --no-sync python packaging/openssl-floor.py 3.5
+
       - name: Freeze
         run: uv run --no-sync pyinstaller --noconfirm --clean packaging/hippius-drive.spec
 
@@ -278,7 +284,10 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          packaging/smoke.sh "release/hippius-drive-${TAG#v}-${TARGET}.tar.gz" "${TAG#v}"
+          # The X25519MLKEM768-only test server runs on the build interpreter (OpenSSL
+          # 3.5+, checked above); the frozen binary must complete its handshake.
+          SMOKE_PQ_PYTHON="$PWD/.venv/bin/python" \
+            packaging/smoke.sh "release/hippius-drive-${TAG#v}-${TARGET}.tar.gz" "${TAG#v}"
           du -sh dist/hippius-drive
           ls -l release/
 

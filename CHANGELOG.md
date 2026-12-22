@@ -8,6 +8,17 @@ the Drive extension of `hippius`). Versions follow
 
 ## [Unreleased]
 
+### Release
+
+- **The frozen binary must speak post-quantum TLS.** The release build fails unless the
+  interpreter PyInstaller bundles links OpenSSL 3.5 or later (`packaging/openssl-floor.py`,
+  which prints the version), the first that offers the hybrid X25519MLKEM768 key
+  exchange by default. The smoke test runs the frozen binary against a local server that
+  accepts only X25519MLKEM768 (`packaging/pq-tls-server.py`). `tests/test_pq_tls.py`
+  (marker `pq`, skipped below OpenSSL 3.5) shows the SDK's client completes that
+  handshake and an X25519-only client is refused. CI's new `release-build` job runs the
+  release's install, floor, freeze, package and smoke steps on every pull request.
+
 ## 0.4.0
 
 The first release of the Drive extension: one command line, named `hippius-drive`.
