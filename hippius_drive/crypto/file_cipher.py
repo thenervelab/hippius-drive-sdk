@@ -166,33 +166,74 @@ def _read_exact(reader: IO[bytes], size: int) -> bytes:
     return data
 
 
-def decrypt_stream(reader: IO[bytes], key: bytes) -> Iterator[bytes]:
+def _frame_lengths(plaintext_size: int, frames: int) -> list[int]:
+    """Return each frame's stored length for a ``plaintext_size``-byte file.
+
+    Every encoder fills each frame but the last to ``CHUNK_SIZE``, so the size
+    fixes the count and every length. A blob that disagrees was cut short,
+    extended, or written from frames that are not the ones the uploader sealed.
+    """
+    if plaintext_size < 0:
+        raise ValueError(f"expected_plaintext_size must be >= 0, got {plaintext_size}")
+    want = chunk_count(plaintext_size)
+    if frames != want:
+        raise DecryptError(
+            f"incomplete ciphertext: chunk_count is {frames}, but the declared "
+            f"{plaintext_size}-byte plaintext needs {want} frames"
+        )
+    last = plaintext_size - (frames - 1) * CHUNK_SIZE
+    return [MAX_FRAME_LEN] * (frames - 1) + [last + TAG_LEN]
+
+
+def decrypt_stream(
+    reader: IO[bytes], key: bytes, *, expected_plaintext_size: int | None = None
+) -> Iterator[bytes]:
     """Yield plaintext frame by frame, authenticating each before it is yielded.
 
     Nothing unauthenticated ever reaches the caller, so a partially written
     output file can only ever hold verified bytes.
 
+    The v0 header is not authenticated and no frame is marked last, so a blob
+    cut at a frame boundary with ``chunk_count`` lowered to match decrypts
+    cleanly to a prefix. ``expected_plaintext_size``, a size from outside the
+    blob such as ``X-Size-Bytes``, closes that: the count must match the size
+    before any frame is read, and every frame must have the length the encoder
+    writes for that size. It catches a blob truncated in storage or transit; it
+    cannot catch a server that lowers the size it reports along with the blob.
+
     Args:
         reader: Binary stream positioned at the start of the blob.
         key: The 32-byte folder encryption key.
+        expected_plaintext_size: The plaintext size the blob must decrypt to,
+            or None to trust the blob's own ``chunk_count``.
 
     Yields:
         One plaintext chunk per frame.
 
     Raises:
         DecryptError: If the blob is malformed, truncated, has trailing bytes,
-            or any frame fails authentication.
+            any frame fails authentication, or it does not match
+            ``expected_plaintext_size``.
+        ValueError: If ``expected_plaintext_size`` is negative.
     """
     header = _read_exact(reader, HEADER_LEN)
     nonce = header[:NONCE_LEN]
     frames = int.from_bytes(header[NONCE_LEN:], "little")
     if frames == 0:
         raise DecryptError("invalid ciphertext: chunk_count is 0")
+    lengths = (
+        None if expected_plaintext_size is None else _frame_lengths(expected_plaintext_size, frames)
+    )
 
     for index in range(frames):
         frame_len = int.from_bytes(_read_exact(reader, FRAME_HEADER_LEN), "little")
         if frame_len < TAG_LEN or frame_len > MAX_FRAME_LEN:
             raise DecryptError(f"frame {index} length {frame_len} out of range")
+        if lengths is not None and frame_len != lengths[index]:
+            raise DecryptError(
+                f"frame {index} is {frame_len} bytes, expected {lengths[index]} for the "
+                f"declared {expected_plaintext_size}-byte plaintext"
+            )
         frame = _read_exact(reader, frame_len)
         try:
             yield bindings.crypto_aead_xchacha20poly1305_ietf_decrypt(
@@ -207,12 +248,13 @@ def decrypt_stream(reader: IO[bytes], key: bytes) -> Iterator[bytes]:
         raise DecryptError(f"trailing bytes after {frames} declared chunks")
 
 
-def decrypt_bytes(blob: bytes, key: bytes) -> bytes:
+def decrypt_bytes(blob: bytes, key: bytes, *, expected_plaintext_size: int | None = None) -> bytes:
     """Decrypt an in-memory blob, as used for the ``encrypted_path`` field.
 
     Args:
         blob: The complete encrypted blob.
         key: The 32-byte folder encryption key.
+        expected_plaintext_size: As for :func:`decrypt_stream`.
 
     Returns:
         The plaintext.
@@ -220,4 +262,5 @@ def decrypt_bytes(blob: bytes, key: bytes) -> bytes:
     Raises:
         DecryptError: If the blob is malformed or fails authentication.
     """
-    return b"".join(decrypt_stream(io.BytesIO(blob), key))
+    stream = decrypt_stream(io.BytesIO(blob), key, expected_plaintext_size=expected_plaintext_size)
+    return b"".join(stream)

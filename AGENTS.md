@@ -186,7 +186,7 @@ is `ValueError`, raised locally.
 | `RateLimited` | 429 — back off; may carry `retry_after` |
 | `ServerError` | 5xx — retryable. `code == "billing_unavailable"`: the plan source did not answer |
 | `TransportError` | no HTTP response (DNS/TLS/connect/timeout) |
-| `DecryptError` | blob malformed or tag fails; not retryable |
+| `DecryptError` | blob malformed, tag fails, or blob does not match `X-Size-Bytes` (`verify_size=False` skips that check); not retryable |
 | `InvalidRequest` | 400 |
 | `InvalidResponse` | body is not something this SDK can parse |
 
@@ -290,7 +290,7 @@ secrets are present. Fork PRs skip e2e. The required check is the `ci` job.
 | `_upload.py` / `_session.py` | Encrypt + single-shot / chunked upload |
 | `ext/` | `hippius-drive`: the `hippius` extension (contract v1). `cli.py` commands and metadata, `state.py` run/credentials/output, `failure.py` the error object, `env.py` mode, contract and handoff, `keystore.py` per-drive keys and the phrase file, `trees.py` recursive transfers, `paths.py` tree walks and download targets, `revisions.py` compare-and-swap replace, `schema.py` `__hippius schema` |
 | `tests/` | Mirrors the package; `tests/e2e/` is the live suite |
-| `tests/vectors/` | Handshake with hcfs; file not present yet |
+| `tests/vectors/` | Handshake with hcfs (`hcfs-vectors-v1.json`, not present yet); frozen v0 file-cipher fixtures (`file-v0.json`) |
 
 Modules named `_foo` are private. Callers (and `ext/`) stay on the public surface. The other documented private helper is
 `pick_region_async` in `_transport`; pass its URL as `server_url=`, do not

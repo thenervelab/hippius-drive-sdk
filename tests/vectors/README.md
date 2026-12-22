@@ -63,3 +63,18 @@ Bump `version`, rename the file, and update both repos in the same change.
 thenervelab/hippius-console (copied at `ebae2d8`, branch `dev`), the file the
 console and the desktop app replay for the share-link comment scheme. Copy it
 here verbatim when it changes; `tests/crypto/test_comments.py` replays it.
+
+## File cipher v0 fixtures
+
+`file-v0.json` is generated here, from this SDK's encoder, and frozen: the v0
+blob format (shared with hcfs-client, the console, desktop and mobile) for 0 B,
+1 B, exactly one 256 KiB frame, one frame + 1 B, and three frames, under a fixed
+key and base nonce. Plaintext byte `i` is `(31 * i + 7) mod 256`. Cases up to
+1 KiB carry the whole blob (`ciphertext_hex`); larger ones its length and
+SHA-256, which the encoder must still reproduce byte for byte.
+`tests/crypto/test_file_truncation.py` replays it: the encoder must write the
+frozen bytes, and the decoder must read them with and without a declared size.
+
+A failure here means old files may stop decrypting: fix the code, not the file.
+Regenerate only for a deliberate change agreed with every client:
+`HIPPIUS_WRITE_FILE_VECTORS=1 uv run pytest tests/crypto/test_file_truncation.py`.

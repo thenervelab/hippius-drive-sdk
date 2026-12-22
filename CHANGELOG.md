@@ -8,6 +8,26 @@ the Drive extension of `hippius`). Versions follow
 
 ## [Unreleased]
 
+### Fixed
+
+- **A download cut short at a frame boundary is refused.** The blob format does not
+  authenticate its frame count, so a blob with trailing frames dropped and the count
+  lowered decrypted to the first part of the file, and `files.get` reported success.
+  `files.get` and `files.get_bytes` (sync and async) now hold the blob to the plaintext
+  size in `X-Size-Bytes`: the frame count, every frame's length, and the total must
+  match, or the download raises `DecryptError` and `get` leaves no `.part` file. A
+  response without the header is not checked. `verify_size=False` skips the check for a
+  file whose recorded size is wrong. This catches truncation by storage, a CDN, or a
+  partial object, not a server that also lowers the size it reports
+  ([docs/security.md](docs/security.md#truncation-at-a-frame-boundary)).
+- `file_cipher.decrypt_stream` and `decrypt_bytes` take `expected_plaintext_size`.
+
+### Tests
+
+- `tests/vectors/file-v0.json` freezes today's encoder output (0 B, 1 B, one frame,
+  one frame + 1 B, three frames) for a fixed key and nonce, so a change that stops old
+  files decrypting fails.
+
 ## 0.4.0
 
 The first release of the Drive extension: one command line, named `hippius-drive`.
