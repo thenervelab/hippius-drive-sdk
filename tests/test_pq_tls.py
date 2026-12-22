@@ -12,12 +12,15 @@ against the frozen binary.
 """
 
 import os
+import queue
 import ssl
 import subprocess
 import sys
 import textwrap
+import threading
 from collections.abc import Iterator
 from pathlib import Path
+from typing import IO
 
 import pytest
 
@@ -27,7 +30,7 @@ from hippius_drive.identity import Identity
 SERVER = Path(__file__).parent.parent / "packaging" / "pq-tls-server.py"
 MASTER = " ".join(["abandon"] * 23 + ["art"])
 SS58 = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
-STARTUP_SECONDS = 30
+STARTUP_SECONDS = 90
 
 pytestmark = [
     pytest.mark.pq,
@@ -59,7 +62,7 @@ def pq_server(tmp_path: Path) -> Iterator[tuple[str, Path]]:
     )
     try:
         assert proc.stdout is not None
-        line = proc.stdout.readline()
+        line = _read_line(proc.stdout, STARTUP_SECONDS)
         assert line.startswith("port "), f"server did not start: {line!r}"
         yield f"https://127.0.0.1:{line.split()[1]}", tmp_path / "cert.pem"
     finally:
@@ -67,6 +70,16 @@ def pq_server(tmp_path: Path) -> Iterator[tuple[str, Path]]:
         proc.wait(timeout=STARTUP_SECONDS)
         if proc.stdout is not None:
             proc.stdout.close()
+
+
+def _read_line(stream: IO[str], seconds: float) -> str:
+    """Read one line, or return "" after ``seconds`` (a pipe has no portable timeout)."""
+    lines: queue.Queue[str] = queue.Queue()
+    threading.Thread(target=lambda: lines.put(stream.readline()), daemon=True).start()
+    try:
+        return lines.get(timeout=seconds)
+    except queue.Empty:
+        return ""
 
 
 def _systemroot() -> str:

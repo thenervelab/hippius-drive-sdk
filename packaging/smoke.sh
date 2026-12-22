@@ -13,8 +13,9 @@
 #   loads httpx and certifi's cacert.pem: it must fail with the `unavailable` error object;
 # - with SMOKE_PQ_PYTHON set (an interpreter linked against OpenSSL 3.5+, with
 #   `cryptography`), `files list` against packaging/pq-tls-server.py, which accepts only the
-#   X25519MLKEM768 key exchange: the bundled OpenSSL must complete that handshake, so the
-#   command must not fail with `unavailable` or `timeout`. Unset, this is skipped.
+#   X25519MLKEM768 key exchange: the bundled OpenSSL must complete that handshake (exit 0),
+#   and the same binary limited to X25519 (OPENSSL_CONF) must be refused (`unavailable`),
+#   which shows the server enforces its group list. Unset, this is skipped.
 #
 # Usage: [SMOKE_PQ_PYTHON=python] packaging/smoke.sh <tarball> <version>
 set -euo pipefail
@@ -105,7 +106,8 @@ OPENSSL_CONF="$pq/pq.cnf" "$SMOKE_PQ_PYTHON" "$root/packaging/pq-tls-server.py" 
   >"$pq/port" 2>"$pq/server.log" &
 server=$!
 trap 'kill "$server" 2>/dev/null || true; rm -rf "$work"' EXIT
-# Generous: the first import of a native module on a fresh macOS runner can take seconds.
+# Up to 60 s: on a fresh macos-15 runner the server took about 30 s to start (the first
+# import of `cryptography`).
 for _ in $(seq 1 600); do
   [[ -s "$pq/port" ]] && break
   kill -0 "$server" 2>/dev/null || { cat "$pq/server.log" >&2; die "the X25519MLKEM768-only server did not start"; }
@@ -113,18 +115,32 @@ for _ in $(seq 1 600); do
 done
 port="$(awk '/^port /{print $2}' "$pq/port")"
 [[ -n "$port" ]] || { cat "$pq/server.log" >&2; die "the X25519MLKEM768-only server printed no port"; }
+pq_list() {
+  env -i PATH=/usr/bin:/bin HOME="$work/home" HIPPIUS_TOKEN=smoke "$@" \
+    SSL_CERT_FILE="$pq/cert.pem" HIPPIUS_SERVER_URL="https://127.0.0.1:$port" \
+    "$exe" files list --json 2>&1 >/dev/null
+}
+# The server answers with a /health body, which reads as an empty listing: exit 0.
 set +e
-pq_err="$(env -i PATH=/usr/bin:/bin HOME="$work/home" HIPPIUS_TOKEN=smoke \
-  SSL_CERT_FILE="$pq/cert.pem" HIPPIUS_SERVER_URL="https://127.0.0.1:$port" \
-  "$exe" files list --json 2>&1 >/dev/null)"
+pq_err="$(pq_list)"
 pq_status=$?
 set -e
-# Exit 0 (the /health body reads as an empty listing) or 1 with any code but the two a
-# failed connection gives.
-if [[ $pq_status == 0 ]]; then
-  :
-elif [[ $pq_status != 1 ]] || grep -Eq '"code": "(unavailable|timeout)"' <<<"$pq_err"; then
+if [[ $pq_status != 0 ]]; then
   printf '%s\n' "$pq_err" >&2
   die "files list did not complete an X25519MLKEM768-only TLS handshake (exit $pq_status)"
 fi
 echo "smoke: X25519MLKEM768-only TLS handshake ok"
+
+# Negative control: the same binary limited to X25519 must be refused. Otherwise the
+# server is not enforcing its group list (its OPENSSL_CONF was ignored) and the check
+# above proves nothing.
+"$SMOKE_PQ_PYTHON" "$root/packaging/pq-tls-server.py" conf "$pq/x25519.cnf" X25519
+set +e
+x_err="$(pq_list OPENSSL_CONF="$pq/x25519.cnf")"
+x_status=$?
+set -e
+if [[ $x_status != 1 ]] || ! grep -q '"code": "unavailable"' <<<"$x_err"; then
+  printf '%s\n' "$x_err" >&2
+  die "an X25519-only client was not refused (exit $x_status): the server does not enforce X25519MLKEM768"
+fi
+echo "smoke: X25519-only client refused, as it must be"

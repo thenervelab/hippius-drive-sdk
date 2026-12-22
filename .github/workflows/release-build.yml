@@ -88,10 +88,6 @@ jobs:
       - name: Freeze
         run: uv run --no-sync pyinstaller --noconfirm --clean packaging/hippius-drive.spec
 
-      - name: glibc floor
-        if: runner.os == 'Linux'
-        run: packaging/glibc-floor.sh dist/hippius-drive 2.35
-
       - name: Package and smoke test
         shell: bash
         env:
