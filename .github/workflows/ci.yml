@@ -50,6 +50,7 @@ jobs:
       - name: OpenSSL
         env:
           FLOOR: ${{ (matrix.python-version == '3.13' && matrix.os != 'windows-latest') && '3.5' || '0' }}
+        shell: bash
         run: uv run python packaging/openssl-floor.py "$FLOOR"
 
       # -rs: show why a test skipped (tests/test_pq_tls.py skips below OpenSSL 3.5).
