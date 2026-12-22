@@ -102,16 +102,17 @@ pq="$work/pq"
 mkdir -p "$pq"
 "$SMOKE_PQ_PYTHON" "$root/packaging/pq-tls-server.py" conf "$pq/pq.cnf" X25519MLKEM768
 OPENSSL_CONF="$pq/pq.cnf" "$SMOKE_PQ_PYTHON" "$root/packaging/pq-tls-server.py" serve "$pq" \
-  >"$pq/port" &
+  >"$pq/port" 2>"$pq/server.log" &
 server=$!
 trap 'kill "$server" 2>/dev/null || true; rm -rf "$work"' EXIT
-for _ in $(seq 1 100); do
+# Generous: the first import of a native module on a fresh macOS runner can take seconds.
+for _ in $(seq 1 600); do
   [[ -s "$pq/port" ]] && break
-  kill -0 "$server" 2>/dev/null || die "the X25519MLKEM768-only server did not start"
+  kill -0 "$server" 2>/dev/null || { cat "$pq/server.log" >&2; die "the X25519MLKEM768-only server did not start"; }
   sleep 0.1
 done
 port="$(awk '/^port /{print $2}' "$pq/port")"
-[[ -n "$port" ]] || die "the X25519MLKEM768-only server printed no port"
+[[ -n "$port" ]] || { cat "$pq/server.log" >&2; die "the X25519MLKEM768-only server printed no port"; }
 set +e
 pq_err="$(env -i PATH=/usr/bin:/bin HOME="$work/home" HIPPIUS_TOKEN=smoke \
   SSL_CERT_FILE="$pq/cert.pem" HIPPIUS_SERVER_URL="https://127.0.0.1:$port" \
