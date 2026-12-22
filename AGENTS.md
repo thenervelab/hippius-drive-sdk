@@ -267,8 +267,13 @@ phrase is real key material. Each run registers a unique `sdk-e2e-<uuid>`
 folder and unregisters it afterwards.
 
 CI (`.github/workflows/ci.yml`): ruff + format + ty + pytest on py3.10–3.13
-across Ubuntu/macOS/Windows, `pip-audit`, `zizmor` on workflows, then e2e when
-secrets are present. Fork PRs skip e2e. The required check is the `ci` job.
+across Ubuntu/macOS/Windows (printing each leg's OpenSSL; the py3.13 Linux and macOS
+legs must have OpenSSL >= 3.5, so the `pq` handshake tests run there), `pip-audit`,
+`zizmor` on workflows, then e2e when secrets are present. Fork PRs skip e2e. The required
+check is the `ci` job. `.github/workflows/release-build.yml` repeats `release.yml`'s
+frozen build and smoke test (keep the two in step): on a pull request that touches the
+release workflow, `packaging/`, `pyproject.toml` or `uv.lock` (x86_64 Linux only), weekly,
+and on demand (every target). It is deliberately not a required check.
 
 ### Layout
 

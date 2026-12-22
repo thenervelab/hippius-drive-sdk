@@ -10,9 +10,14 @@
 # - `files list`, with a key file
 #   written here for the public BIP-39 test phrase, against https://127.0.0.1:9 (nothing
 #   listens there) passes the key store's checks and gets as far as the network, which
-#   loads httpx and certifi's cacert.pem: it must fail with the `unavailable` error object.
+#   loads httpx and certifi's cacert.pem: it must fail with the `unavailable` error object;
+# - with SMOKE_PQ_PYTHON set (an interpreter linked against OpenSSL 3.5+, with
+#   `cryptography`), `files list` against packaging/pq-tls-server.py, which accepts only the
+#   X25519MLKEM768 key exchange: the bundled OpenSSL must complete that handshake (exit 0),
+#   and the same binary limited to X25519 (OPENSSL_CONF) must be refused (`unavailable`),
+#   which shows the server enforces its group list. Unset, this is skipped.
 #
-# Usage: packaging/smoke.sh <tarball> <version>
+# Usage: [SMOKE_PQ_PYTHON=python] packaging/smoke.sh <tarball> <version>
 set -euo pipefail
 
 die() {
@@ -89,3 +94,53 @@ if [[ $list_status != 1 ]] || ! grep -q '"code": "unavailable"' <<<"$list_err"; 
   die "offline files list did not reach the network (exit $list_status)"
 fi
 echo "smoke: offline files list reached the network as expected"
+
+if [[ -z "${SMOKE_PQ_PYTHON:-}" ]]; then
+  echo "smoke: SMOKE_PQ_PYTHON unset; post-quantum handshake not checked"
+  exit 0
+fi
+pq="$work/pq"
+mkdir -p "$pq"
+"$SMOKE_PQ_PYTHON" "$root/packaging/pq-tls-server.py" conf "$pq/pq.cnf" X25519MLKEM768
+OPENSSL_CONF="$pq/pq.cnf" "$SMOKE_PQ_PYTHON" "$root/packaging/pq-tls-server.py" serve "$pq" \
+  >"$pq/port" 2>"$pq/server.log" &
+server=$!
+trap 'kill "$server" 2>/dev/null || true; rm -rf "$work"' EXIT
+# Up to 60 s: on a fresh macos-15 runner the server took about 30 s to start (the first
+# import of `cryptography`).
+for _ in $(seq 1 600); do
+  [[ -s "$pq/port" ]] && break
+  kill -0 "$server" 2>/dev/null || { cat "$pq/server.log" >&2; die "the X25519MLKEM768-only server did not start"; }
+  sleep 0.1
+done
+port="$(awk '/^port /{print $2}' "$pq/port")"
+[[ -n "$port" ]] || { cat "$pq/server.log" >&2; die "the X25519MLKEM768-only server printed no port"; }
+pq_list() {
+  env -i PATH=/usr/bin:/bin HOME="$work/home" HIPPIUS_TOKEN=smoke "$@" \
+    SSL_CERT_FILE="$pq/cert.pem" HIPPIUS_SERVER_URL="https://127.0.0.1:$port" \
+    "$exe" files list --json 2>&1 >/dev/null
+}
+# The server answers with a /health body, which reads as an empty listing: exit 0.
+set +e
+pq_err="$(pq_list)"
+pq_status=$?
+set -e
+if [[ $pq_status != 0 ]]; then
+  printf '%s\n' "$pq_err" >&2
+  die "files list did not complete an X25519MLKEM768-only TLS handshake (exit $pq_status)"
+fi
+echo "smoke: X25519MLKEM768-only TLS handshake ok"
+
+# Negative control: the same binary limited to X25519 must be refused. Otherwise the
+# server is not enforcing its group list (its OPENSSL_CONF was ignored) and the check
+# above proves nothing.
+"$SMOKE_PQ_PYTHON" "$root/packaging/pq-tls-server.py" conf "$pq/x25519.cnf" X25519
+set +e
+x_err="$(pq_list OPENSSL_CONF="$pq/x25519.cnf")"
+x_status=$?
+set -e
+if [[ $x_status != 1 ]] || ! grep -q '"code": "unavailable"' <<<"$x_err"; then
+  printf '%s\n' "$x_err" >&2
+  die "an X25519-only client was not refused (exit $x_status): the server does not enforce X25519MLKEM768"
+fi
+echo "smoke: X25519-only client refused, as it must be"

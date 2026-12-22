@@ -1,0 +1,100 @@
+name: Release build
+
+# release.yml's `binaries` steps without the upload: the release interpreter, install,
+# OpenSSL floor, freeze, package and smoke test (with the X25519MLKEM768-only handshake).
+# release.yml runs only on a tag, so this is how a change that would break a release shows
+# up before one. Keep the steps in step with release.yml.
+#
+# Not a required check: on a pull request it runs only when a file that changes the
+# interpreter or the bundle changes, and a required job that never starts stays pending.
+# Pull requests build x86_64 Linux only; the weekly run and a manual run build every target.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/workflows/release-build.yml
+      - packaging/**
+      - pyproject.toml
+      - uv.lock
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: release build (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        target: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '["x86_64-unknown-linux-gnu"]'
+          || '["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "aarch64-apple-darwin"]') }}
+    # The same runners, container and interpreters as release.yml's matrix.
+    runs-on: >-
+      ${{ matrix.target == 'aarch64-apple-darwin' && 'macos-15'
+      || matrix.target == 'aarch64-unknown-linux-gnu' && 'ubuntu-24.04-arm'
+      || 'ubuntu-24.04' }}
+    container: >-
+      ${{ matrix.target != 'aarch64-apple-darwin'
+      && 'ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb'
+      || '' }}
+    timeout-minutes: 30
+    steps:
+      - name: Container tools
+        if: runner.os == 'Linux'
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git ca-certificates binutils python3
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Trust the workspace
+        if: runner.os == 'Linux'
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.os == 'macOS'
+        with:
+          python-version: "3.13"
+
+      # No cache, as in release.yml: the point is the interpreter a release would get.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Install
+        env:
+          UV_PYTHON_PREFERENCE: ${{ runner.os == 'macOS' && 'only-system' || 'only-managed' }}
+          UV_PYTHON: "3.13"
+        run: >-
+          uv sync --frozen --no-default-groups --group freeze
+          --no-build-package cryptography --no-build-package argon2-cffi-bindings
+
+      - name: OpenSSL floor
+        run: uv run --no-sync python packaging/openssl-floor.py 3.5
+
+      - name: Freeze
+        run: uv run --no-sync pyinstaller --noconfirm --clean packaging/hippius-drive.spec
+
+      - name: Package and smoke test
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          version="$(uv run --no-sync python -c 'import hippius_drive; print(hippius_drive.__version__)')"
+          packaging/package.sh dist/hippius-drive "$version" "$TARGET" release
+          SMOKE_PQ_PYTHON="$PWD/.venv/bin/python" \
+            packaging/smoke.sh "release/hippius-drive-${version}-${TARGET}.tar.gz" "$version"

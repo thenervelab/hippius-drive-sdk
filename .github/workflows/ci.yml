@@ -16,6 +16,7 @@ jobs:
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -43,8 +44,18 @@ jobs:
       - name: Type check
         run: uv run ty check
 
+      # Prints every leg's OpenSSL. Asserts >= 3.5 (X25519MLKEM768) on the py3.13 Linux
+      # and macOS legs, the interpreters the release binaries are built with; there the
+      # `pq` handshake tests in tests/test_pq_tls.py run rather than skip.
+      - name: OpenSSL
+        env:
+          FLOOR: ${{ (matrix.python-version == '3.13' && matrix.os != 'windows-latest') && '3.5' || '0' }}
+        shell: bash
+        run: uv run python packaging/openssl-floor.py "$FLOOR"
+
+      # -rs: show why a test skipped (tests/test_pq_tls.py skips below OpenSSL 3.5).
       - name: Test
-        run: uv run pytest
+        run: uv run pytest -rs
 
   audit:
     name: audit

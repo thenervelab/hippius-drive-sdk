@@ -101,7 +101,10 @@ include = [
 # test lands in the same commit. Compared at two decimals (precision below).
 addopts = "-q -m 'not e2e' --cov=hippius_drive --cov-branch --cov-report=term-missing --cov-fail-under=98.5"
 testpaths = ["tests"]
-markers = ["e2e: hits the live Hippius service; needs HIPPIUS_TEST_TOKEN"]
+markers = [
+  "e2e: hits the live Hippius service; needs HIPPIUS_TEST_TOKEN",
+  "pq: TLS handshake against a local X25519MLKEM768-only server; skips below OpenSSL 3.5",
+]
 filterwarnings = ["error"]
 
 [tool.coverage.report]
