@@ -376,12 +376,25 @@ def _replace(run: Run, client: Client, local: Path, remote: str) -> tuple[Any, b
 @click.option(
     "--recursive", is_flag=True, help="REMOTE is a directory: download every file under it."
 )
+@click.option(
+    "--allow-size-mismatch",
+    is_flag=True,
+    help="Accept a file that does not match its recorded size. Also accepts a truncated one.",
+)
 @_DRIVE
 @click.pass_obj
-def files_download(run: Run, remote: str, local: Path, recursive: bool, drive: str | None) -> None:
+def files_download(
+    run: Run,
+    remote: str,
+    local: Path,
+    recursive: bool,
+    allow_size_mismatch: bool,
+    drive: str | None,
+) -> None:
     """Download REMOTE and decrypt it to LOCAL, replacing a file there."""
+    verify_size = not allow_size_mismatch
     if recursive:
-        trees.download(run, remote, local, drive)
+        trees.download(run, remote, local, drive, verify_size=verify_size)
         return
     if local.is_dir():
         raise usage(f"`{local}` is a directory", "give the file path to write")
@@ -391,7 +404,7 @@ def files_download(run: Run, remote: str, local: Path, recursive: bool, drive: s
         return
     with run.client(drive) as client:
         try:
-            info = client.files.get(file_id, local)
+            info = client.files.get(file_id, local, verify_size=verify_size)
         except errors.NotFound as exc:
             raise _no_file(remote, exc.status) from exc
     revision = info.revision_id.hex() if info.revision_id is not None else None

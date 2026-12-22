@@ -186,6 +186,15 @@
           "help": "REMOTE is a directory: download every file under it."
         },
         {
+          "name": "--allow-size-mismatch",
+          "value_name": null,
+          "required": false,
+          "repeats": false,
+          "possible_values": [],
+          "default": null,
+          "help": "Accept a file that does not match its recorded size. Also accepts a truncated one."
+        },
+        {
           "name": "--drive",
           "value_name": "LABEL",
           "required": false,

@@ -1,0 +1,51 @@
+{
+  "format": "hcfs file v0: [base_nonce 24][chunk_count u32 LE] then per frame [len u32 LE][ciphertext][tag 16], XChaCha20-Poly1305, AAD empty, frame nonce = base_nonce with the u64 LE frame index XORed into bytes 0..8",
+  "plaintext": "byte i is (31 * i + 7) mod 256",
+  "chunk_size": 262144,
+  "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "base_nonce_hex": "404142434445464748494a4b4c4d4e4f5051525354555657",
+  "cases": [
+    {
+      "name": "empty",
+      "plaintext_len": 0,
+      "plaintext_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "chunk_count": 1,
+      "ciphertext_len": 48,
+      "ciphertext_sha256": "e9682bd3e08ada1ba2df0721f3b9a97f9b774d3951a48903261a19d2b792559e",
+      "ciphertext_hex": "404142434445464748494a4b4c4d4e4f5051525354555657010000001000000061d8489bd58cfbe3ec6d5913671c3779"
+    },
+    {
+      "name": "one_byte",
+      "plaintext_len": 1,
+      "plaintext_sha256": "ca358758f6d27e6cf45272937977a748fd88391db679ceda7dc7bf1f005ee879",
+      "chunk_count": 1,
+      "ciphertext_len": 49,
+      "ciphertext_sha256": "ea425e64303a7a36a763801ea632e0ac7467d1f58581c990ac0f3bf10f036023",
+      "ciphertext_hex": "404142434445464748494a4b4c4d4e4f50515253545556570100000011000000d3c632ada20e88039eb1119eaee357de7b"
+    },
+    {
+      "name": "one_frame",
+      "plaintext_len": 262144,
+      "plaintext_sha256": "d30eb241f95e7c37c033251a78eae1610ac9b02dc99625442158180d35818c1b",
+      "chunk_count": 1,
+      "ciphertext_len": 262192,
+      "ciphertext_sha256": "76f829a2c0ee52d619a893d2b8d1f023f00023abb5f8e2ab3d3a47e6086992f6"
+    },
+    {
+      "name": "one_frame_plus_one",
+      "plaintext_len": 262145,
+      "plaintext_sha256": "0c81a8a82c35279d837212a74d02631253ad986389cd257f6840a909f9e5c969",
+      "chunk_count": 2,
+      "ciphertext_len": 262213,
+      "ciphertext_sha256": "12d40e2c5137514b450134ea89822eeb70f03adba37c90183f34cdfb8a5880f1"
+    },
+    {
+      "name": "three_frames",
+      "plaintext_len": 786432,
+      "plaintext_sha256": "830226805d771f07cb44005cc9673d40d121abf32d44d505fccf775ec3c17f79",
+      "chunk_count": 3,
+      "ciphertext_len": 786520,
+      "ciphertext_sha256": "3527ae2d59e60cced394137f71ffc4bbcfa5c9356b1d3c8da4b202de664124b5"
+    }
+  ]
+}

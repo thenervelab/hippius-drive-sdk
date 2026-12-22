@@ -74,6 +74,16 @@ class DecryptError(DriveError):
         super().__init__("decrypt_error", message, None)
 
 
+class SizeMismatch(DecryptError):
+    """The blob does not match the plaintext size the server reported.
+
+    A ``DecryptError``: its frame count or a frame's length disagrees with
+    ``X-Size-Bytes``. Either the blob was cut short (or extended) in storage or
+    transit, or the file's recorded size is wrong. ``verify_size=False`` on the
+    download skips the check, and with it the protection against truncation.
+    """
+
+
 class TransportError(DriveError):
     """The request never got an HTTP response: DNS, TLS, connect, or timeout."""
 

@@ -25,6 +25,7 @@ from hippius_drive.errors import PayloadTooLarge as PayloadTooLarge
 from hippius_drive.errors import QuotaExceeded as QuotaExceeded
 from hippius_drive.errors import RateLimited as RateLimited
 from hippius_drive.errors import ServerError as ServerError
+from hippius_drive.errors import SizeMismatch as SizeMismatch
 from hippius_drive.errors import TransportError as TransportError
 from hippius_drive.errors import Unauthorized as Unauthorized
 from hippius_drive.identity import Identity as Identity
@@ -83,6 +84,7 @@ __all__ = [
     "ShareReactions",
     "ShareSettings",
     "ShareTtl",
+    "SizeMismatch",
     "TransportError",
     "Unauthorized",
     "__version__",

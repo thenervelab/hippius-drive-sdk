@@ -322,6 +322,7 @@ Every failure the service, the transport or the decrypt step reports is a
 | `ServerError` | 5xx | Retryable |
 | `TransportError` | — | No response arrived at all |
 | `DecryptError` | — | A downloaded blob is malformed or fails authentication; not retryable |
+| `SizeMismatch` | — | A `DecryptError`: the blob does not match the size the server reported (`verify_size=False` skips the check) |
 
 `Conflict` during sync is an expected event, not a fault. The transport already
 retries connect failures, read timeouts and 502/503/504 with capped backoff; it
