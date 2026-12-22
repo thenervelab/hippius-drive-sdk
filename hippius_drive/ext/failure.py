@@ -50,6 +50,10 @@ ERRORS: tuple[tuple[str, int, str, str | None], ...] = (
 
 EXIT_CODES = {code: exit_code for code, exit_code, _, _ in ERRORS}
 
+_SIZE_MISMATCH_HINT = (
+    "run the download again; if the file's recorded size is known to be wrong, pass "
+    "--allow-size-mismatch, which also accepts a file cut short"
+)
 _UNAVAILABLE_STATUSES = frozenset({425, 502, 503, 504})
 _SERVER_ERROR = 500
 _MS_PER_SECOND = 1000
@@ -218,7 +222,9 @@ def _code_and_hint(  # noqa: PLR0911 - a table
         return "payment_required", "upgrade the Drive plan or add credits in the console"
     if isinstance(exc, errors.RateLimited):
         return "rate_limited", "wait retry_after_ms, then retry"
-    return _transport_code(exc), None
+    return _transport_code(exc), _SIZE_MISMATCH_HINT if isinstance(
+        exc, errors.SizeMismatch
+    ) else None
 
 
 def _transport_code(exc: errors.DriveError) -> str:
@@ -237,6 +243,11 @@ def _transport_code(exc: errors.DriveError) -> str:
 def _message(exc: errors.DriveError) -> str:
     if isinstance(exc, errors.TransportError):
         return f"cannot reach the Drive server: {exc.message}"
+    if isinstance(exc, errors.SizeMismatch):
+        return (
+            "the download is truncated or inconsistent: it does not match the size the "
+            f"Drive server reports ({exc.message})"
+        )
     if isinstance(exc, errors.DecryptError):
         return f"the file will not decrypt with this key: {exc.message}"
     said = exc.message or exc.code

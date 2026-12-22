@@ -9,8 +9,8 @@ Rust client, so it inherits that design's properties rather than choosing them.
 
 Every file is encrypted before it leaves your machine with **XChaCha20-Poly1305**,
 in 256 KiB frames. Each frame is authenticated, and the decoder verifies a
-frame's tag before handing you a single byte of it — so a tampered or truncated
-download fails rather than producing partial plaintext.
+frame's tag before handing you a single byte of it — so a tampered frame, or a
+download cut off inside a frame, fails rather than producing partial plaintext.
 
 Each file gets a fresh 24-byte random base nonce; per-frame nonces derive from
 it by XORing the frame index into the low 8 bytes. At 192 bits, random nonces do
@@ -26,6 +26,38 @@ key             = folder_mnemonic.to_seed("")[:32]
 One key per folder label, derived deterministically, so any device with the
 phrase reaches the same files. **The server never receives the phrase or the
 key.**
+
+### Truncation at a frame boundary
+
+The blob format (v0, shared with the Rust client, the console, desktop and
+mobile) does not authenticate its header's frame count, and no frame is marked
+as the last. A blob with its trailing frames dropped and the count lowered to
+match decrypts cleanly to the first part of the file.
+
+`files.get` and `files.get_bytes` (sync and async) therefore check the blob
+against the plaintext size the server reports in `X-Size-Bytes`: the frame count
+must match that size before anything is decrypted, every frame must have the
+length the encoder writes for it, and the total must equal the size. A mismatch
+is `SizeMismatch` (a `DecryptError`), and `get` leaves no `.part` file and keeps any existing file
+at the destination. This catches a blob truncated by the storage layer, a CDN,
+or a partial object.
+
+It does **not** catch a malicious or compromised Drive API that cuts the blob
+and lowers the size it reports to match: the size comes from the same server as
+the blob. Closing that needs a format change in which the end of the stream is
+authenticated, and every client that reads these files has to read the new
+format before any of them writes it. That is a cross-client change, not one
+this SDK can make alone. The Rust client's crypto crate already reads such a
+format (stream v2, which starts `HCFSSTR2`); no client writes it yet, and this
+SDK does not read it yet.
+
+`verify_size=False` (in `hippius-drive`, `files download --allow-size-mismatch`)
+turns the check off, for a file whose recorded size is known
+to be wrong (the size is the uploader's declaration; the server does not tie it
+to the plaintext). With it off, a cut-short blob is accepted again. A download
+without an `X-Size-Bytes` header, or one that is negative (`InvalidResponse`), is
+not checked. File-share and folder-share downloads (`shares.open`,
+`folder_shares.get`) are **not checked**: their blob routes send no size header.
 
 ## What the server can see
 

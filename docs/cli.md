@@ -33,7 +33,7 @@ hippius drive files list [PREFIX] [--limit N] [--page-token T] [--all]
 hippius drive files get PATH
 hippius drive files search QUERY
 hippius drive files upload LOCAL REMOTE [--recursive] [--overwrite --yes]
-hippius drive files download REMOTE LOCAL [--recursive]      # replaces a local file of that name
+hippius drive files download REMOTE LOCAL [--recursive] [--allow-size-mismatch]
 hippius drive files move FROM TO
 hippius drive files delete PATH... --yes
 hippius drive files create PATH... --directory               # empty directories
@@ -86,7 +86,10 @@ program name or after the command words; every command takes them in either plac
   characters, names that differ only in case on macOS and Windows, a file that is also
   a directory) and stops at any path that would land outside the destination.
 - **Downloads** replace a local file of the same name without asking; pick a fresh
-  path when that matters.
+  path when that matters. A file that does not match the size the Drive server reports
+  (cut short in storage or transit, or a wrong recorded size) fails with `internal`,
+  the message "the download is truncated or inconsistent", and nothing written.
+  `--allow-size-mismatch` accepts it anyway; it also accepts a file cut short.
 - **After a write.** Once anything may have landed, a failure is never `side_effects:
   none` or exit 2: a multi-file command prints what it did on stdout and exits 1
   `partial_failure`.

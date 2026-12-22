@@ -148,7 +148,9 @@ def _make_dirs(run: Run, client: Client, paths: list[str], report: dict[str, Any
         report["created_dirs"].extend(batch)
 
 
-def download(run: Run, remote: str, dest: Path, drive: str | None) -> None:
+def download(
+    run: Run, remote: str, dest: Path, drive: str | None, *, verify_size: bool = True
+) -> None:
     """Download every listed file under ``remote`` into ``dest``, keeping relative paths.
 
     Args:
@@ -156,6 +158,7 @@ def download(run: Run, remote: str, dest: Path, drive: str | None) -> None:
         remote: The remote directory; "" is the root.
         dest: The local directory.
         drive: The ``--drive`` value.
+        verify_size: False is ``--allow-size-mismatch``.
     """
     prefix = _prefix(remote)
     if dest.exists() and not dest.is_dir():
@@ -173,7 +176,7 @@ def download(run: Run, remote: str, dest: Path, drive: str | None) -> None:
             "refused": [{"path": p, "reason": r} for p, r in sorted(refused.items())],
         }
         try:
-            _download_all(client, listed, refused, (prefix, dest.resolve()), report)
+            _download_all(client, listed, refused, (prefix, dest.resolve(), verify_size), report)
         except (Exception, KeyboardInterrupt) as exc:
             if report["downloaded"]:
                 raise partial(run, report, run.cause_of(exc), download_lines) from exc
@@ -188,15 +191,15 @@ def _download_all(
     client: Client,
     listed: dict[str, RemoteFileEntry],
     refused: dict[str, str],
-    where: tuple[str, Path],
+    where: tuple[str, Path, bool],
     report: dict[str, Any],
 ) -> None:
-    prefix, root = where
+    prefix, root, verify_size = where
     for path, entry in sorted(listed.items()):
         if path in refused:
             continue
         out = paths.inside(root, paths.below(prefix, path))
-        info = client.files.get(entry.file_id, out)
+        info = client.files.get(entry.file_id, out, verify_size=verify_size)
         report["downloaded"].append(
             {"path": path, "local": str(out), "size_bytes": info.size_bytes}
         )

@@ -55,8 +55,11 @@ HTTP_ERROR_FLOOR = 400
 def _headers_info(response: httpx.Response) -> models.DownloadInfo:
     """Read the metadata headers that ride along with a successful download."""
     try:
+        size = int(response.headers.get("X-Size-Bytes", 0))
+        if size < 0:
+            raise ValueError(f"X-Size-Bytes is negative: {size}")
         return models.DownloadInfo(
-            size_bytes=int(response.headers.get("X-Size-Bytes", 0)),
+            size_bytes=size,
             revision_id=response.headers.get("X-Revision-Id"),
             revision_seq=int(response.headers.get("X-Revision-Seq", 0)),
         )
@@ -64,6 +67,17 @@ def _headers_info(response: httpx.Response) -> models.DownloadInfo:
         raise errors.InvalidResponse(
             f"malformed download headers: {exc}", response.status_code
         ) from exc
+
+
+def _expected_size(info: models.DownloadInfo, response: httpx.Response, verify: bool) -> int | None:
+    """Return the plaintext size a download must decrypt to, or None to not check.
+
+    Only a size the server actually sent counts: ``DownloadInfo`` reads a
+    missing ``X-Size-Bytes`` as 0, which must not demand an empty file.
+    """
+    if not verify or "X-Size-Bytes" not in response.headers:
+        return None
+    return info.size_bytes
 
 
 def _open_private(path: Path) -> IO[bytes]:
@@ -491,16 +505,22 @@ class FileOps:
                 return _session.upload_via_session(client, prepared)
             return client.run(_ops.upload(prepared))
 
-    def get(self, file_id: str, dest: Path) -> models.DownloadInfo:
+    def get(self, file_id: str, dest: Path, *, verify_size: bool = True) -> models.DownloadInfo:
         """Download and decrypt a file to ``dest``.
 
         Plaintext goes to a sibling ``.part`` file and is renamed into place
         only after the last frame authenticates, so a failed download never
         leaves a half-decrypted file where the real one should be.
 
+        When the server sends ``X-Size-Bytes``, the blob must decrypt to exactly
+        that many bytes. That catches a blob cut short by storage, a CDN, or a
+        partial object, which the v0 format alone decrypts as a shorter file.
+
         Args:
             file_id: 64-char hex ``path_hash``.
             dest: Where to write the plaintext.
+            verify_size: False skips the size check, for a file whose recorded
+                size is known to be wrong. It also lets a cut-short blob through.
 
         Returns:
             The size and revision the server reported.
@@ -508,6 +528,9 @@ class FileOps:
         Raises:
             NotFound: If no file exists at that id.
             DecryptError: If any frame fails authentication.
+            SizeMismatch: A ``DecryptError``: the blob does not match the
+                reported size.
+            InvalidResponse: If the size or revision headers are malformed.
         """
         part = dest.with_name(dest.name + ".part")
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -516,10 +539,13 @@ class FileOps:
             _ops.download(self._client.identity, file_id)
         ) as response:
             info = _download_info(response)
+            size = _expected_size(info, response, verify_size)
             try:
                 with _open_private(part) as out:
                     reader = _upload.reader_over(response.iter_bytes())
-                    for chunk in file_cipher.decrypt_stream(reader, key):
+                    for chunk in file_cipher.decrypt_stream(
+                        reader, key, expected_plaintext_size=size
+                    ):
                         out.write(chunk)
             except BaseException:
                 part.unlink(missing_ok=True)
@@ -527,24 +553,29 @@ class FileOps:
         part.replace(dest)
         return info
 
-    def get_bytes(self, file_id: str) -> bytes:
+    def get_bytes(self, file_id: str, *, verify_size: bool = True) -> bytes:
         """Download and decrypt a file into memory.
 
         Use :meth:`get` for anything large; this holds the whole plaintext.
 
         Args:
             file_id: 64-char hex ``path_hash``.
+            verify_size: As for :meth:`get`.
 
         Returns:
             The plaintext.
+
+        Raises:
+            DecryptError: As for :meth:`get`.
         """
         key = self._client.identity.encryption_key
         with self._client.transport.stream(
             _ops.download(self._client.identity, file_id)
         ) as response:
-            _download_info(response)
+            size = _expected_size(_download_info(response), response, verify_size)
             reader = _upload.reader_over(response.iter_bytes())
-            return b"".join(file_cipher.decrypt_stream(reader, key))
+            stream = file_cipher.decrypt_stream(reader, key, expected_plaintext_size=size)
+            return b"".join(stream)
 
     def delete(self, file_id: str) -> models.DeleteResult:
         """Remove one file. Immediate, with no undo.
@@ -1020,12 +1051,15 @@ class AsyncFileOps:
                 return await _session.upload_via_session_async(client, prepared)
             return await client.run(_ops.upload(prepared))
 
-    async def get(self, file_id: str, dest: Path) -> models.DownloadInfo:
+    async def get(
+        self, file_id: str, dest: Path, *, verify_size: bool = True
+    ) -> models.DownloadInfo:
         """Download and decrypt a file to ``dest``.
 
         Args:
             file_id: 64-char hex ``path_hash``.
             dest: Where to write the plaintext.
+            verify_size: As for :meth:`FileOps.get`.
 
         Returns:
             The size and revision the server reported.
@@ -1037,10 +1071,11 @@ class AsyncFileOps:
             _ops.download(self._client.identity, file_id)
         ) as response:
             info = await _download_info_async(response)
+            size = _expected_size(info, response, verify_size)
             spool = await _spool_body(response)
         try:
             with _open_private(part) as out:
-                for chunk in file_cipher.decrypt_stream(spool, key):
+                for chunk in file_cipher.decrypt_stream(spool, key, expected_plaintext_size=size):
                     out.write(chunk)
         except BaseException:
             part.unlink(missing_ok=True)
@@ -1050,13 +1085,14 @@ class AsyncFileOps:
         part.replace(dest)
         return info
 
-    async def get_bytes(self, file_id: str) -> bytes:
+    async def get_bytes(self, file_id: str, *, verify_size: bool = True) -> bytes:
         """Download and decrypt a file into memory.
 
         Use :meth:`get` for anything large; this holds the whole plaintext.
 
         Args:
             file_id: 64-char hex ``path_hash``.
+            verify_size: As for :meth:`FileOps.get`.
 
         Returns:
             The plaintext.
@@ -1065,10 +1101,11 @@ class AsyncFileOps:
         async with self._client.transport.stream(
             _ops.download(self._client.identity, file_id)
         ) as response:
-            await _download_info_async(response)
+            info = await _download_info_async(response)
+            size = _expected_size(info, response, verify_size)
             spool = await _spool_body(response)
         try:
-            return b"".join(file_cipher.decrypt_stream(spool, key))
+            return b"".join(file_cipher.decrypt_stream(spool, key, expected_plaintext_size=size))
         finally:
             spool.close()
 

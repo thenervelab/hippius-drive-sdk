@@ -602,6 +602,48 @@ def test_download_that_will_not_decrypt_is_internal(
     assert error["retryable"] is False
 
 
+@respx.mock
+def test_download_of_a_size_mismatch_says_so_and_names_the_flag(
+    env: dict[str, str | None], tmp_path: Path
+) -> None:
+    file_id = hashes.path_hash("a.bin").hex()
+    respx.get(f"{BASE}/download/{SS58}/{FOLDER}/{file_id}").mock(
+        return_value=httpx.Response(
+            200, content=file_cipher.encrypt_bytes(b"payload", key()), headers={"X-Size-Bytes": "9"}
+        )
+    )
+    dest = tmp_path / "o"
+    error = error_of(invoke(["files", "download", "a.bin", str(dest)], env))
+    assert error["code"] == "internal"
+    assert error["message"].startswith("the download is truncated or inconsistent")
+    assert "with this key" not in error["message"]
+    assert "--allow-size-mismatch" in error["hint"]
+    assert not dest.exists()
+
+    doc = document_of(
+        invoke(["files", "download", "a.bin", str(dest), "--allow-size-mismatch"], env)
+    )
+    assert dest.read_bytes() == b"payload"
+    assert doc["size_bytes"] == 9
+
+
+@respx.mock
+def test_download_recursive_passes_allow_size_mismatch(
+    env: dict[str, str | None], tmp_path: Path
+) -> None:
+    state(file_json("w/a.txt"))
+    respx.get(f"{BASE}/download/{SS58}/{FOLDER}/{hashes.path_hash('w/a.txt').hex()}").mock(
+        return_value=httpx.Response(
+            200, content=file_cipher.encrypt_bytes(b"a", key()), headers={"X-Size-Bytes": "5"}
+        )
+    )
+    dest = tmp_path / "out"
+    command = ["files", "download", "w", str(dest), "--recursive"]
+    assert error_of(invoke(command, env))["code"] == "internal"
+    document_of(invoke([*command, "--allow-size-mismatch"], env))
+    assert (dest / "a.txt").read_bytes() == b"a"
+
+
 def test_download_into_a_directory_is_usage(env: dict[str, str | None], tmp_path: Path) -> None:
     assert error_of(invoke(["files", "download", "a.bin", str(tmp_path)], env))["code"] == "usage"
 
