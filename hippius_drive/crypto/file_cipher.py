@@ -24,7 +24,7 @@ from typing import IO, Protocol
 from nacl import bindings
 from nacl.exceptions import CryptoError
 
-from hippius_drive.errors import DecryptError
+from hippius_drive.errors import DecryptError, SizeMismatch
 
 CHUNK_SIZE = 256 * 1024
 """Plaintext bytes per frame. Fixed by the wire format; never tune it."""
@@ -166,23 +166,25 @@ def _read_exact(reader: IO[bytes], size: int) -> bytes:
     return data
 
 
-def _frame_lengths(plaintext_size: int, frames: int) -> list[int]:
-    """Return each frame's stored length for a ``plaintext_size``-byte file.
-
-    Every encoder fills each frame but the last to ``CHUNK_SIZE``, so the size
-    fixes the count and every length. A blob that disagrees was cut short,
-    extended, or written from frames that are not the ones the uploader sealed.
-    """
+def _check_count(plaintext_size: int, frames: int) -> None:
+    """Refuse a ``chunk_count`` that a ``plaintext_size``-byte file cannot have."""
     if plaintext_size < 0:
         raise ValueError(f"expected_plaintext_size must be >= 0, got {plaintext_size}")
     want = chunk_count(plaintext_size)
     if frames != want:
-        raise DecryptError(
+        raise SizeMismatch(
             f"incomplete ciphertext: chunk_count is {frames}, but the declared "
             f"{plaintext_size}-byte plaintext needs {want} frames"
         )
-    last = plaintext_size - (frames - 1) * CHUNK_SIZE
-    return [MAX_FRAME_LEN] * (frames - 1) + [last + TAG_LEN]
+
+
+def _frame_len(plaintext_size: int, index: int) -> int:
+    """Return the stored length of frame ``index`` for a ``plaintext_size``-byte file.
+
+    Every encoder fills each frame but the last to ``CHUNK_SIZE``, so the size
+    fixes every length. Computed per frame: a header can claim billions of frames.
+    """
+    return min(CHUNK_SIZE, plaintext_size - index * CHUNK_SIZE) + TAG_LEN
 
 
 def decrypt_stream(
@@ -212,8 +214,9 @@ def decrypt_stream(
 
     Raises:
         DecryptError: If the blob is malformed, truncated, has trailing bytes,
-            any frame fails authentication, or it does not match
-            ``expected_plaintext_size``.
+            or any frame fails authentication.
+        SizeMismatch: A ``DecryptError``: the blob's frame count or a frame's
+            length does not match ``expected_plaintext_size``.
         ValueError: If ``expected_plaintext_size`` is negative.
     """
     header = _read_exact(reader, HEADER_LEN)
@@ -221,19 +224,20 @@ def decrypt_stream(
     frames = int.from_bytes(header[NONCE_LEN:], "little")
     if frames == 0:
         raise DecryptError("invalid ciphertext: chunk_count is 0")
-    lengths = (
-        None if expected_plaintext_size is None else _frame_lengths(expected_plaintext_size, frames)
-    )
+    if expected_plaintext_size is not None:
+        _check_count(expected_plaintext_size, frames)
 
     for index in range(frames):
         frame_len = int.from_bytes(_read_exact(reader, FRAME_HEADER_LEN), "little")
         if frame_len < TAG_LEN or frame_len > MAX_FRAME_LEN:
             raise DecryptError(f"frame {index} length {frame_len} out of range")
-        if lengths is not None and frame_len != lengths[index]:
-            raise DecryptError(
-                f"frame {index} is {frame_len} bytes, expected {lengths[index]} for the "
-                f"declared {expected_plaintext_size}-byte plaintext"
-            )
+        if expected_plaintext_size is not None:
+            want = _frame_len(expected_plaintext_size, index)
+            if frame_len != want:
+                raise SizeMismatch(
+                    f"frame {index} is {frame_len} bytes, expected {want} for the "
+                    f"declared {expected_plaintext_size}-byte plaintext"
+                )
         frame = _read_exact(reader, frame_len)
         try:
             yield bindings.crypto_aead_xchacha20poly1305_ietf_decrypt(

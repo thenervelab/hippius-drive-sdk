@@ -27,7 +27,9 @@ authenticate where a file ends. Downloads check the blob against the plaintext
 size the server reports (`X-Size-Bytes`), which catches truncation by the
 storage layer, a CDN, or a partial object. It does **not** catch a malicious
 API that cuts the blob and lowers the reported size too; that needs a format
-change agreed across every client that reads these files. Details:
+change agreed across every client that reads these files. File-share and
+folder-share downloads are not checked at all: their blob routes send no size
+header. Details:
 [docs/security.md](docs/security.md#truncation-at-a-frame-boundary).
 
 The security model, including what the design deliberately does **not** hide —

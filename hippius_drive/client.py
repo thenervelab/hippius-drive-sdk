@@ -55,8 +55,11 @@ HTTP_ERROR_FLOOR = 400
 def _headers_info(response: httpx.Response) -> models.DownloadInfo:
     """Read the metadata headers that ride along with a successful download."""
     try:
+        size = int(response.headers.get("X-Size-Bytes", 0))
+        if size < 0:
+            raise ValueError(f"X-Size-Bytes is negative: {size}")
         return models.DownloadInfo(
-            size_bytes=int(response.headers.get("X-Size-Bytes", 0)),
+            size_bytes=size,
             revision_id=response.headers.get("X-Revision-Id"),
             revision_seq=int(response.headers.get("X-Revision-Seq", 0)),
         )
@@ -524,8 +527,10 @@ class FileOps:
 
         Raises:
             NotFound: If no file exists at that id.
-            DecryptError: If any frame fails authentication, or the blob does
-                not match the reported size.
+            DecryptError: If any frame fails authentication.
+            SizeMismatch: A ``DecryptError``: the blob does not match the
+                reported size.
+            InvalidResponse: If the size or revision headers are malformed.
         """
         part = dest.with_name(dest.name + ".part")
         dest.parent.mkdir(parents=True, exist_ok=True)

@@ -77,4 +77,4 @@ frozen bytes, and the decoder must read them with and without a declared size.
 
 A failure here means old files may stop decrypting: fix the code, not the file.
 Regenerate only for a deliberate change agreed with every client:
-`HIPPIUS_WRITE_FILE_VECTORS=1 uv run pytest tests/crypto/test_file_truncation.py`.
+`uv run python -m tests.crypto.file_vectors`.

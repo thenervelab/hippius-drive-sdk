@@ -38,7 +38,7 @@ match decrypts cleanly to the first part of the file.
 against the plaintext size the server reports in `X-Size-Bytes`: the frame count
 must match that size before anything is decrypted, every frame must have the
 length the encoder writes for it, and the total must equal the size. A mismatch
-is `DecryptError`, and `get` leaves no `.part` file and keeps any existing file
+is `SizeMismatch` (a `DecryptError`), and `get` leaves no `.part` file and keeps any existing file
 at the destination. This catches a blob truncated by the storage layer, a CDN,
 or a partial object.
 
@@ -51,11 +51,13 @@ this SDK can make alone. The Rust client's crypto crate already reads such a
 format (stream v2, which starts `HCFSSTR2`); no client writes it yet, and this
 SDK does not read it yet.
 
-`verify_size=False` turns the check off, for a file whose recorded size is known
+`verify_size=False` (in `hippius-drive`, `files download --allow-size-mismatch`)
+turns the check off, for a file whose recorded size is known
 to be wrong (the size is the uploader's declaration; the server does not tie it
 to the plaintext). With it off, a cut-short blob is accepted again. A download
-without an `X-Size-Bytes` header is not checked. File-share and folder-share
-downloads carry no size header and are not checked either.
+without an `X-Size-Bytes` header, or one that is negative (`InvalidResponse`), is
+not checked. File-share and folder-share downloads (`shares.open`,
+`folder_shares.get`) are **not checked**: their blob routes send no size header.
 
 ## What the server can see
 

@@ -7,27 +7,22 @@ plaintext size from outside the blob (``X-Size-Bytes``) can catch that, which is
 what ``expected_plaintext_size`` checks.
 
 ``tests/vectors/file-v0.json`` freezes today's encoder output for a fixed key and
-nonce. Rewrite it only on purpose:
-``HIPPIUS_WRITE_FILE_VECTORS=1 uv run pytest tests/crypto/test_file_truncation.py``.
+nonce (written by ``tests/crypto/file_vectors.py``; rewrite it only on purpose).
 """
 
 import hashlib
 import io
 import json
 import os
-from pathlib import Path
+import tracemalloc
 
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from hippius_drive.crypto import file_cipher as fc
-from hippius_drive.errors import DecryptError
-
-KEY = bytes(range(32))
-VECTORS = Path(__file__).parent.parent / "vectors" / "file-v0.json"
-INLINE_LIMIT = 1024
-"""Cases up to this plaintext size store the whole blob; larger ones its SHA-256."""
+from hippius_drive.errors import DecryptError, SizeMismatch
+from tests.crypto.file_vectors import KEY, VECTORS, pattern
 
 POC_SIZE = 3 * fc.CHUNK_SIZE + 100
 """The S1 proof of concept: three full frames and a 100-byte fourth."""
@@ -53,11 +48,6 @@ def truncate(blob: bytes, keep: int) -> bytes:
     return nonce + keep.to_bytes(4, "little") + b"".join(frames[:keep])
 
 
-def pattern(size: int) -> bytes:
-    """The deterministic plaintext the vectors use: byte ``i`` is ``(31 * i + 7) % 256``."""
-    return bytes((31 * i + 7) & 0xFF for i in range(size))
-
-
 def test_poc_a_truncated_blob_with_a_lowered_count_still_decrypts_without_a_size() -> None:
     # The v0 limitation this module exists for, pinned so it is not forgotten:
     # without a size from outside the blob, a cut at a frame boundary is clean.
@@ -70,7 +60,7 @@ def test_poc_a_truncated_blob_with_a_lowered_count_still_decrypts_without_a_size
 @pytest.mark.parametrize("keep", [1, 2, 3])
 def test_poc_a_truncated_blob_is_refused_against_the_declared_size(keep: int) -> None:
     blob = fc.encrypt_bytes(os.urandom(POC_SIZE), KEY)
-    with pytest.raises(DecryptError, match="chunk_count"):
+    with pytest.raises(SizeMismatch, match="chunk_count"):
         fc.decrypt_bytes(truncate(blob, keep), KEY, expected_plaintext_size=POC_SIZE)
 
 
@@ -154,50 +144,43 @@ def test_any_truncation_that_keeps_the_count_is_refused(size: int, data: st.Data
         fc.decrypt_bytes(cut, KEY)
 
 
+def test_a_huge_declared_count_fails_fast_and_small() -> None:
+    # A 28-byte body whose header claims 40 million frames, matching the declared
+    # size: the check must not build anything per frame before reading one.
+    frames = 40_000_000
+    blob = bytes(24) + frames.to_bytes(4, "little")
+    tracemalloc.start()
+    try:
+        with pytest.raises(DecryptError, match="truncated ciphertext"):
+            fc.decrypt_bytes(blob, KEY, expected_plaintext_size=frames * fc.CHUNK_SIZE)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 1024 * 1024
+
+
+SIZES_ANY = st.integers(min_value=0, max_value=4 * fc.CHUNK_SIZE + 3)
+
+
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(SIZES_ANY, st.integers(min_value=-2 * fc.CHUNK_SIZE, max_value=2 * fc.CHUNK_SIZE))
+def test_any_other_declared_size_is_refused(size: int, delta: int) -> None:
+    declared = size + delta
+    if delta == 0 or declared < 0:
+        return
+    blob = fc.encrypt_bytes(pattern(size), KEY)
+    with pytest.raises(SizeMismatch):
+        fc.decrypt_bytes(blob, KEY, expected_plaintext_size=declared)
+
+
+@pytest.mark.parametrize("frames", [1, 2, 3, 4])
+def test_exact_multiples_of_the_frame_size_round_trip(frames: int) -> None:
+    plaintext = pattern(frames * fc.CHUNK_SIZE)
+    blob = fc.encrypt_bytes(plaintext, KEY)
+    assert fc.decrypt_bytes(blob, KEY, expected_plaintext_size=len(plaintext)) == plaintext
+
+
 # Frozen v0 fixtures -----------------------------------------------------------
-
-VECTOR_CASES = [
-    ("empty", 0),
-    ("one_byte", 1),
-    ("one_frame", fc.CHUNK_SIZE),
-    ("one_frame_plus_one", fc.CHUNK_SIZE + 1),
-    ("three_frames", 3 * fc.CHUNK_SIZE),
-]
-
-
-def _vector_case(name: str, size: int, nonce: bytes) -> dict[str, object]:
-    plaintext = pattern(size)
-    blob = fc.encrypt_bytes(plaintext, KEY, base_nonce=nonce)
-    case: dict[str, object] = {
-        "name": name,
-        "plaintext_len": size,
-        "plaintext_sha256": hashlib.sha256(plaintext).hexdigest(),
-        "chunk_count": fc.chunk_count(size),
-        "ciphertext_len": len(blob),
-        "ciphertext_sha256": hashlib.sha256(blob).hexdigest(),
-    }
-    if size <= INLINE_LIMIT:
-        case["ciphertext_hex"] = blob.hex()
-    return case
-
-
-def _write_vectors() -> None:
-    nonce = bytes(range(0x40, 0x58))
-    document = {
-        "format": "hcfs file v0: [base_nonce 24][chunk_count u32 LE] then per frame "
-        "[len u32 LE][ciphertext][tag 16], XChaCha20-Poly1305, AAD empty, frame "
-        "nonce = base_nonce with the u64 LE frame index XORed into bytes 0..8",
-        "plaintext": "byte i is (31 * i + 7) mod 256",
-        "chunk_size": fc.CHUNK_SIZE,
-        "key_hex": KEY.hex(),
-        "base_nonce_hex": nonce.hex(),
-        "cases": [_vector_case(name, size, nonce) for name, size in VECTOR_CASES],
-    }
-    VECTORS.write_text(json.dumps(document, indent=2) + "\n")
-
-
-if os.environ.get("HIPPIUS_WRITE_FILE_VECTORS") == "1":  # pragma: no cover - fixture writer
-    _write_vectors()
 
 FROZEN = json.loads(VECTORS.read_text())
 

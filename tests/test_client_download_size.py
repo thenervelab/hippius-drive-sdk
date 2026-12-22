@@ -16,7 +16,8 @@ from hippius_drive._transport import AsyncTransport, Transport
 from hippius_drive.client import AsyncClient, Client
 from hippius_drive.crypto import file_cipher
 from hippius_drive.identity import Identity
-from tests.crypto.test_file_truncation import pattern, truncate
+from tests.crypto.file_vectors import pattern
+from tests.crypto.test_file_truncation import truncate
 
 BASE = "https://example.test"
 MASTER = " ".join(["abandon"] * 23 + ["art"])
@@ -58,7 +59,7 @@ def test_get_refuses_a_short_body_and_leaves_nothing_behind(
 ) -> None:
     file_id = serve(identity, keep=keep, size=str(SIZE))
     dest = tmp_path / "a.bin"
-    with pytest.raises(errors.DecryptError, match="chunk_count"):
+    with pytest.raises(errors.SizeMismatch, match="chunk_count"):
         client.files.get(file_id, dest)
     assert not dest.exists()
     assert not dest.with_name("a.bin.part").exists()
@@ -163,3 +164,48 @@ async def test_async_without_x_size_bytes_and_with_the_escape_hatch(
             assert await client.files.get_bytes(file_id, verify_size=False) == PLAINTEXT
             await client.files.get(file_id, tmp_path / "b.bin", verify_size=False)
     assert (tmp_path / "b.bin").read_bytes() == PLAINTEXT
+
+
+@respx.mock
+@pytest.mark.anyio
+async def test_async_a_wrong_last_frame_is_refused(identity: Identity, tmp_path: Path) -> None:
+    file_id = serve(identity, keep=None, size=str(SIZE - 1))
+    dest = tmp_path / "a.bin"
+    async with AsyncClient(
+        token="tok", identity=identity, transport=AsyncTransport(BASE, "tok")
+    ) as client:
+        with pytest.raises(errors.SizeMismatch, match="frame 3 is"):
+            await client.files.get(file_id, dest)
+        with pytest.raises(errors.SizeMismatch, match="frame 3 is"):
+            await client.files.get_bytes(file_id)
+    assert not dest.exists()
+    assert not dest.with_name("a.bin.part").exists()
+
+
+@respx.mock
+def test_a_negative_x_size_bytes_is_an_invalid_response(
+    client: Client, identity: Identity, tmp_path: Path
+) -> None:
+    file_id = serve(identity, keep=None, size="-5")
+    with pytest.raises(errors.InvalidResponse, match="negative"):
+        client.files.get(file_id, tmp_path / "a.bin")
+    with pytest.raises(errors.InvalidResponse, match="negative"):
+        client.files.get_bytes(file_id)
+    assert not (tmp_path / "a.bin").exists()
+    assert not (tmp_path / "a.bin.part").exists()
+
+
+@respx.mock
+@pytest.mark.anyio
+async def test_async_a_negative_x_size_bytes_is_an_invalid_response(
+    identity: Identity, tmp_path: Path
+) -> None:
+    file_id = serve(identity, keep=None, size="-5")
+    async with AsyncClient(
+        token="tok", identity=identity, transport=AsyncTransport(BASE, "tok")
+    ) as client:
+        with pytest.raises(errors.InvalidResponse, match="negative"):
+            await client.files.get(file_id, tmp_path / "a.bin")
+        with pytest.raises(errors.InvalidResponse, match="negative"):
+            await client.files.get_bytes(file_id)
+    assert not (tmp_path / "a.bin.part").exists()

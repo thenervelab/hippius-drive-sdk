@@ -186,7 +186,8 @@ is `ValueError`, raised locally.
 | `RateLimited` | 429 — back off; may carry `retry_after` |
 | `ServerError` | 5xx — retryable. `code == "billing_unavailable"`: the plan source did not answer |
 | `TransportError` | no HTTP response (DNS/TLS/connect/timeout) |
-| `DecryptError` | blob malformed, tag fails, or blob does not match `X-Size-Bytes` (`verify_size=False` skips that check); not retryable |
+| `DecryptError` | blob malformed or tag fails; not retryable |
+| `SizeMismatch` | a `DecryptError`: blob does not match `X-Size-Bytes` (cut short, or a wrong recorded size); `verify_size=False` / `--allow-size-mismatch` skips the check |
 | `InvalidRequest` | 400 |
 | `InvalidResponse` | body is not something this SDK can parse |
 
