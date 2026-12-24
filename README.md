@@ -103,6 +103,9 @@ encryption key. What that does and does not protect is written out in
 [docs/security.md](docs/security.md), including the metadata the server does
 see — file sizes, timestamps, and (when you send them) plaintext paths.
 
+A `pip install` on OpenSSL older than 3.5 uses a classical TLS key exchange; see
+[Transport](docs/security.md#transport).
+
 **Your recovery phrase is the only thing that can decrypt your files.** Nobody
 can recover it for you, and changing it orphans everything already stored under
 it.
