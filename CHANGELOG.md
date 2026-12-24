@@ -8,6 +8,12 @@ the Drive extension of `hippius`). Versions follow
 
 ## [Unreleased]
 
+### Added
+
+- **Downloads read hcfs stream v2** (`HCFSSTR2`), whose frames authenticate their index
+  and whether they are last, so such a file cannot be cut short. The SDK still writes
+  the v0 format, and no client writes v2 yet.
+
 ### Changed
 
 - **Downloads are held to the reported size by default.** `files.get` and

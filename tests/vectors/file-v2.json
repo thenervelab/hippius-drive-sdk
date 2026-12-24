@@ -1,0 +1,31 @@
+{
+  "format": "hcfs stream v2: b\"HCFSSTR2\" then the v0 header and frames; each frame's associated data is b\"hcfs-stream-v2\\0\" + u64 LE index + 0x01 if last else 0x00",
+  "source": "thenervelab/hcfs faad4c1dd1e4, hcfs-crypto/src/known_answers.rs (computed there with libsodium)",
+  "plaintext": "long cases: byte i is i % 251",
+  "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "base_nonce_hex": "404142434445464748494a4b4c4d4e4f5051525354555657",
+  "cases": [
+    {
+      "name": "empty",
+      "plaintext_utf8": "",
+      "ciphertext_hex": "4843465353545232404142434445464748494a4b4c4d4e4f50515253545556570100000010000000006782dd167a3c4abbda8834902216d7"
+    },
+    {
+      "name": "path",
+      "plaintext_utf8": "docs/a.txt",
+      "ciphertext_hex": "4843465353545232404142434445464748494a4b4c4d4e4f5051525354555657010000001a000000b0566603ff815762f780bddc647d1baeb95b80f7bd94a369a0f7"
+    },
+    {
+      "name": "one_frame",
+      "plaintext_len": 262144,
+      "ciphertext_len": 262200,
+      "ciphertext_blake3": "0d91c5374b889cab4c47a20602a2e428acfaf1a4c32cb888ea0881bafce2178f"
+    },
+    {
+      "name": "one_frame_plus_five",
+      "plaintext_len": 262149,
+      "ciphertext_len": 262225,
+      "ciphertext_blake3": "642cc7ee24aa68904a135fbcd4d25dfa8549275cd3840653abb2507fddc5ddf7"
+    }
+  ]
+}

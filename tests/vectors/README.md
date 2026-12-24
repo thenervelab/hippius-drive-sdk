@@ -64,6 +64,12 @@ thenervelab/hippius-console (copied at `ebae2d8`, branch `dev`), the file the
 console and the desktop app replay for the share-link comment scheme. Copy it
 here verbatim when it changes; `tests/crypto/test_comments.py` replays it.
 
+## Stream v2 known answers
+
+`file-v2.json` holds values transcribed from hcfs, `hcfs-crypto/src/known_answers.rs` (commit
+`faad4c1dd1e4`), where the values are computed with libsodium.
+`tests/crypto/test_file_stream_v2.py` replays it. The SDK reads v2 and does not write it.
+
 ## File cipher v0 fixtures
 
 `file-v0.json` is generated here, from this SDK's encoder, and frozen: the v0
