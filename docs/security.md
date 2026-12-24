@@ -59,6 +59,23 @@ without an `X-Size-Bytes` header, or one that is negative (`InvalidResponse`), i
 not checked. File-share and folder-share downloads (`shares.open`,
 `folder_shares.get`) are **not checked**: their blob routes send no size header.
 
+## Transport
+
+The SDK's TLS is your interpreter's OpenSSL. OpenSSL 3.5 and newer offer the
+post-quantum hybrid key exchange `X25519MLKEM768` by default, and the Hippius
+edge accepts it. An interpreter linked to an older OpenSSL agrees on a classical
+key exchange and says nothing: the connection works, but a recording of it could
+be decrypted by a future quantum computer. Check yours with:
+
+```
+python -c "import ssl; print(ssl.OPENSSL_VERSION)"
+```
+
+The released `hippius-drive` binary bundles OpenSSL 3.5 or newer; the release
+build fails otherwise. This covers the connection to the server's edge, not what
+happens behind it, and a proxy that intercepts TLS decides the key exchange of
+your leg itself.
+
 ## What the server can see
 
 Encryption hides file *contents*. It does not hide everything, and the gap is

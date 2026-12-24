@@ -51,6 +51,11 @@ the Drive extension of `hippius`). Versions follow
   build and smoke test on pull requests that touch packaging (x86_64 Linux), weekly and on
   demand (every target); it is not a required check.
 
+### Documentation
+
+- [docs/security.md](docs/security.md#transport): a `pip install` on an interpreter with
+  OpenSSL older than 3.5 uses a classical TLS key exchange.
+
 ## 0.4.0
 
 The first release of the Drive extension: one command line, named `hippius-drive`.
