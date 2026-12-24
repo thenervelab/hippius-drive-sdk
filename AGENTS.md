@@ -296,7 +296,7 @@ and on demand (every target). It is deliberately not a required check.
 | `_upload.py` / `_session.py` | Encrypt + single-shot / chunked upload |
 | `ext/` | `hippius-drive`: the `hippius` extension (contract v1). `cli.py` commands and metadata, `state.py` run/credentials/output, `failure.py` the error object, `env.py` mode, contract and handoff, `keystore.py` per-drive keys and the phrase file, `trees.py` recursive transfers, `paths.py` tree walks and download targets, `revisions.py` compare-and-swap replace, `schema.py` `__hippius schema` |
 | `tests/` | Mirrors the package; `tests/e2e/` is the live suite |
-| `tests/vectors/` | Handshake with hcfs (`hcfs-vectors-v1.json`, not present yet); frozen v0 file-cipher fixtures (`file-v0.json`) |
+| `tests/vectors/` | Handshake with hcfs (`hcfs-vectors-v1.json`, not present yet); frozen v0 file-cipher fixtures (`file-v0.json`); stream v2 known answers (`file-v2.json`) |
 
 Modules named `_foo` are private. Callers (and `ext/`) stay on the public surface. The other documented private helper is
 `pick_region_async` in `_transport`; pass its URL as `server_url=`, do not

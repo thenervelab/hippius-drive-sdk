@@ -8,6 +8,11 @@ Layout::
 ``chunk_nonce(base, index)``, so one stored nonce covers the whole file. A
 zero-byte file is one empty frame, not zero frames.
 
+The decoder also reads stream v2 (hcfs #1579): the magic ``HCFSSTR2``, then the
+same header and frames, each frame authenticating its index and whether it is
+the last. Nothing here writes v2: every client that reads these files has to
+read it first (hcfs #1596).
+
 Both directions are generators so a multi-gigabyte file never has to be
 resident: the upload path streams frames into the request body and the
 download path writes plaintext out frame by frame, authenticating each one
@@ -34,6 +39,8 @@ NONCE_LEN = 24
 HEADER_LEN = NONCE_LEN + 4
 FRAME_HEADER_LEN = 4
 MAX_FRAME_LEN = CHUNK_SIZE + TAG_LEN
+STREAM_V2_MAGIC = b"HCFSSTR2"
+_V2_DOMAIN = b"hcfs-stream-v2\0"
 
 
 class ByteReader(Protocol):
@@ -57,6 +64,11 @@ def chunk_nonce(base_nonce: bytes, index: int) -> bytes:
     idx = index.to_bytes(8, "little")
     head = bytes(a ^ b for a, b in zip(base_nonce[:8], idx, strict=True))
     return head + base_nonce[8:]
+
+
+def _v2_aad(index: int, *, last: bool) -> bytes:
+    """Return the 24 bytes of associated data of v2 frame ``index``."""
+    return _V2_DOMAIN + index.to_bytes(8, "little") + (b"\x01" if last else b"\x00")
 
 
 def chunk_count(plaintext_size: int) -> int:
@@ -187,6 +199,15 @@ def _frame_len(plaintext_size: int, index: int) -> int:
     return min(CHUNK_SIZE, plaintext_size - index * CHUNK_SIZE) + TAG_LEN
 
 
+def _read_header(reader: IO[bytes]) -> tuple[bytes, bool]:
+    """Read the nonce and count, past the v2 magic if the blob starts with it."""
+    head = _read_exact(reader, len(STREAM_V2_MAGIC))
+    v2 = head == STREAM_V2_MAGIC
+    if v2:
+        head = b""
+    return head + _read_exact(reader, HEADER_LEN - len(head)), v2
+
+
 def decrypt_stream(
     reader: IO[bytes], key: bytes, *, expected_plaintext_size: int | None = None
 ) -> Iterator[bytes]:
@@ -195,7 +216,11 @@ def decrypt_stream(
     Nothing unauthenticated ever reaches the caller, so a partially written
     output file can only ever hold verified bytes.
 
-    The v0 header is not authenticated and no frame is marked last, so a blob
+    A v2 blob authenticates each frame's index and whether it is the last, so it
+    cannot be cut short at all. Its frames before the cut are yielded before the
+    cut is detected, so a caller must discard its output on any error.
+
+    The v0 header is not authenticated and no frame is marked last, so a v0 blob
     cut at a frame boundary with ``chunk_count`` lowered to match decrypts
     cleanly to a prefix. ``expected_plaintext_size``, a size from outside the
     blob such as ``X-Size-Bytes``, closes that: the count must match the size
@@ -219,7 +244,7 @@ def decrypt_stream(
             length does not match ``expected_plaintext_size``.
         ValueError: If ``expected_plaintext_size`` is negative.
     """
-    header = _read_exact(reader, HEADER_LEN)
+    header, v2 = _read_header(reader)
     nonce = header[:NONCE_LEN]
     frames = int.from_bytes(header[NONCE_LEN:], "little")
     if frames == 0:
@@ -239,9 +264,10 @@ def decrypt_stream(
                     f"declared {expected_plaintext_size}-byte plaintext"
                 )
         frame = _read_exact(reader, frame_len)
+        aad = _v2_aad(index, last=index == frames - 1) if v2 else None
         try:
             yield bindings.crypto_aead_xchacha20poly1305_ietf_decrypt(
-                frame, None, chunk_nonce(nonce, index), key
+                frame, aad, chunk_nonce(nonce, index), key
             )
         except CryptoError as exc:
             raise DecryptError(f"frame {index} failed authentication") from exc

@@ -48,8 +48,11 @@ the blob. Closing that needs a format change in which the end of the stream is
 authenticated, and every client that reads these files has to read the new
 format before any of them writes it. That is a cross-client change, not one
 this SDK can make alone. The Rust client's crypto crate already reads such a
-format (stream v2, which starts `HCFSSTR2`); no client writes it yet, and this
-SDK does not read it yet.
+format (stream v2, which starts `HCFSSTR2`), and so does this SDK; no client
+writes it yet, so files stored today are v0.
+
+Neither format binds a blob to the file it belongs to: a server can answer a
+download with another file's blob from the same drive, and it decrypts.
 
 `verify_size=False` (in `hippius-drive`, `files download --allow-size-mismatch`)
 turns the check off, for a file whose recorded size is known
