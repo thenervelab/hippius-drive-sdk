@@ -71,8 +71,7 @@ def _says_gone(exc: errors.Conflict) -> bool:
     A 409 with no revision at all is not one of them: hcfs sends that when it
     could not re-read the row, which says nothing about the file being gone.
     """
-    revision = exc.current_revision_id
-    return exc.code == "target_gone" or (revision is not None and not any(revision))
+    return exc.is_gone
 
 
 def _conflict_message(remote: str, exc: errors.Conflict) -> str:
