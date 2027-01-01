@@ -206,7 +206,9 @@ class Conflict(DriveError):
     """409: ``base_revision_id`` does not match the server's current revision.
 
     Expected during sync rather than exceptional: adopt the current revision,
-    re-classify, and retry.
+    re-classify, and retry. When ``is_gone`` is true the file is no longer
+    there: retrying with that revision fails too. List the folder again, and
+    upload the local copy as a new file (``base_revision_id=None``) to keep it.
 
     Attributes:
         current_revision_id: The server's current revision, when reported.
@@ -234,6 +236,18 @@ class Conflict(DriveError):
         super().__init__(code, message, status)
         self.current_revision_id = current_revision_id
         self.current_revision_seq = current_revision_seq
+
+    @property
+    def is_gone(self) -> bool:
+        """Whether the 409 says the file is gone: ``target_gone`` or an all-zero revision.
+
+        An all-zero ``current_revision_id`` (``NO_CURRENT_REVISION``) is what the
+        server answers when ``base_revision_id`` names a deleted or moved file.
+        A 409 with no revision at all is not a gone file: the server could not
+        re-read the row, which says nothing about whether the file is there.
+        """
+        revision = self.current_revision_id
+        return self.code == "target_gone" or (revision is not None and not any(revision))
 
 
 class RateLimited(DriveError):
